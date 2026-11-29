@@ -331,9 +331,9 @@ STRING          = ESCAPED_STRING
 
 Both syntaxes express the identical M2. See the [Clojure example](../examples/clojure-edn-minimal/README.md) and §2.5 of the [Methodology Guide](DSL_FIRST_METHODOLOGY_GUIDE.md).
 
-The data-hosted binding is not only for Lisps. Any data format with a standard reader can carry the model. The v1.2 elements, as the two runnable examples [`python-toml-gates`](../examples/python-toml-gates/README.md) (TOML) and [`java-yaml-gates`](../examples/java-yaml-gates/README.md) (YAML) write them:
+The data-hosted binding is not only for Lisps. Any data format with a standard reader can carry the model. The v1.2 elements, as the three runnable examples [`python-toml-gates`](../examples/python-toml-gates/README.md) (TOML), [`java-yaml-gates`](../examples/java-yaml-gates/README.md) (YAML), and [`csharp-yaml-gates`](../examples/csharp-yaml-gates/README.md) (YAML) write them:
 
-| Kernel DSL v1.2 | data-hosted key in the two examples |
+| Kernel DSL v1.2 | data-hosted key in the three examples |
 |---|---|
 | a typed parameter list | `payload`, a map of field to type |
 | `returns (...)` | `result`, a map of field to type |

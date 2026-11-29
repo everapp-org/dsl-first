@@ -5,7 +5,7 @@
 
 **Version:** 0.1  
 **Companions:** [Kernel DSL v1.2](KERNEL_DSL.md) · [Behavior DSL v1.0](BEHAVIOR_DSL.md) · [Verification DSL v1.0](VERIFICATION_DSL.md) · [Catalog DSL v0.1](CATALOG_DSL.md) · [Gates Guide](DSL_FIRST_GATES_GUIDE.md)  
-**Purpose:** The Kernel, Behavior, Verification, and Catalog DSLs define a **Platform-Independent Model (PIM)** — what the domain manages, what procedures it runs, what claims must hold, and what declaration tables exist. When a generator or emitter translates that PIM into executable host code (Java, Python, TypeScript, JavaScript, Clojure), it requires a **Target Profile (Platform Binding)**: an explicit declaration of the target language version, runner, driver, compile-time tooling, complexity budgets, and the mapping from abstract programming/QA archetypes to concrete target-language constructs.
+**Purpose:** The Kernel, Behavior, Verification, and Catalog DSLs define a **Platform-Independent Model (PIM)** — what the domain manages, what procedures it runs, what claims must hold, and what declaration tables exist. When a generator or emitter translates that PIM into executable host code (Java, C# / .NET, Python, TypeScript, JavaScript, Clojure), it requires a **Target Profile (Platform Binding)**: an explicit declaration of the target language version, runner, driver, compile-time tooling, complexity budgets, and the mapping from abstract programming/QA archetypes to concrete target-language constructs.
 
 ---
 
@@ -20,7 +20,7 @@
 | you want to | say to the assistant |
 |---|---|
 | define a target lane for code generation | *"Read TARGET_DSL.md. Write a `target` profile for our project (language version, test runner, driver, compile-time checks, preferred constructs, and refused anti-patterns). Show me the profile before generating code."* |
-| emit multiple language lanes from one model | *"Read TARGET_DSL.md. Using our single DSL model, generate deterministic implementations for the declared `target` profiles (`python-312`, `java-21pp`, `ts-pwtest`, `js-esm-pwtest`) and stamp `@concept` tags for every realized construct."* |
+| emit multiple language lanes from one model | *"Read TARGET_DSL.md. Using our single DSL model, generate deterministic implementations for the declared `target` profiles (`python-312`, `java-21pp`, `csharp-13-qa`, `ts-pwtest`, `js-esm-pwtest`) and stamp `@concept` tags for every realized construct."* |
 | upgrade a target language baseline (e.g. Java 11 → Java 21++) | *"Read TARGET_DSL.md §4 and §6. Update our Java target profile to Java 21++ (`record`, `sealed interface`, pattern-matching `switch`, JSpecify `@NullMarked` + NullAway), regenerate the code, and run the build gates."* |
 | propose a new language construct | *"Read TARGET_DSL.md §7. Open a `[!decision]` proposal comparing the candidate construct against our current Target Profile before changing the emitter."* |
 
@@ -78,27 +78,27 @@ Without an explicit Target Profile, an AI coding assistant or code generator mak
 - It emits `Thread.sleep(...)` or brittle XPath locators in one language lane while using semantic role locators and auto-waiting in another.
 
 Separating the **Domain Model (PIM)** from the **Target Profile (Platform Binding)** gives three guarantees:
-1. **One domain model, many target lanes.** The domain files (`kernel.dsl`, `behaviors.dsl`, `verification.dsl`, `catalog.dsl`) stay 100% free of host-language syntax. Switching from Java 11 to Java 21++, or adding Python, TypeScript, and JavaScript lanes, touches only the Target Profile and the emitter bound to it.
-2. **Ontological traceability (`@concept`).** Every construct the emitter writes is chosen by mapping an abstract **Tier 1 Archetype** (`CONCEPT-prog-v1-*` or `CONCEPT-qa-v1-*`) to the Target Profile's **Tier 2 Realization** (`CONCEPT-java-v1-*`, `CONCEPT-python-v1-*`, `CONCEPT-ts-v1-*`, `CONCEPT-js-v1-*`, `CONCEPT-playwright-v1-*`, `CONCEPT-selenium-v1-*`). When paired with GAKS, the emitter stamps `# @concept <ID>` or `// @concept <ID>` into the generated code so a checker (`gaks_check.py --code`) verifies every link and learners can read the concept pages side by side.
-3. **Governed evolution.** New language features (e.g., from a conference presentation like *"Java++"* or a new JDK/Python/TypeScript release) do not sneak into half the codebase by accident; they enter through a reviewable Target Profile update.
+1. **One domain model, many target lanes.** The domain files (`kernel.dsl`, `behaviors.dsl`, `verification.dsl`, `catalog.dsl`) stay 100% free of host-language syntax. Switching from Java 11 to Java 21++, or adding C# / .NET, Python, TypeScript, and JavaScript lanes, touches only the Target Profile and the emitter bound to it.
+2. **Ontological traceability (`@concept`).** Every construct the emitter writes is chosen by mapping an abstract **Tier 1 Archetype** (`CONCEPT-prog-v1-*` or `CONCEPT-qa-v1-*`) to the Target Profile's **Tier 2 Realization** (`CONCEPT-java-v1-*`, `CONCEPT-csharp-v1-*`, `CONCEPT-python-v1-*`, `CONCEPT-ts-v1-*`, `CONCEPT-js-v1-*`, `CONCEPT-playwright-v1-*`, `CONCEPT-selenium-v1-*`). When paired with GAKS, the emitter stamps `# @concept <ID>` or `// @concept <ID>` into the generated code so a checker (`gaks_check.py --code`) verifies every link and learners can read the concept pages side by side.
+3. **Governed evolution.** New language features (e.g., from a conference presentation like *"Java++"*, or a new .NET/C#, JDK, Python, or TypeScript release) do not sneak into half the codebase by accident; they enter through a reviewable Target Profile update.
 
 ---
 
 ## 2. Metamodel (M2): Core Concepts
 
 ### 2.1 `target`
-A named platform binding configuration. A project with a single implementation language declares one `target`; a multi-lane reference project (such as `tafbase`) declares one `target` per lane (`python_312`, `java_21pp`, `ts_pwtest`, `js_esm_pwtest`).
+A named platform binding configuration. A project with a single implementation language declares one `target`; a multi-lane reference project (such as `tafbase`) declares one `target` per lane (`python_312`, `java_21pp`, `csharp_13_core`, `csharp_13_qa`, `csharp_13_win_compiler`, `ts_pwtest`, `js_esm_pwtest`).
 
 ### 2.2 `language`, `runner`, and `driver`
-- `language <id> "<version>"` — the host compiler or runtime baseline (`java "21"`, `python "3.12"`, `typescript "5.6"`, `javascript "ES2024"`).
-- `runner <id> "<version>"` — the test or execution harness (`junit "5.11"`, `pytest "8.3"`, `pwtest "1.49"`).
+- `language <id> "<version>"` — the host compiler or runtime baseline (`java "21"`, `csharp "13"`, `python "3.12"`, `typescript "5.6"`, `javascript "ES2024"`).
+- `runner <id> "<version>"` — the test or execution harness (`junit "5.11"`, `nunit "4.2"`, `xunit "2.9"`, `pytest "8.3"`, `pwtest "1.49"`).
 - `driver <id> "<version>"` — the automation or protocol engine (`playwright "1.49"`, `selenium "4.27"`, `http "std"`).
 
 ### 2.3 `catalogs`
-The list of shared GAKS concept catalogs imported by this target lane (e.g., `prog, java, istqb, qa, playwright, junit`). In a GAKS-enabled repository, these map directly to the `"catalogs"` array in `gaks.project.json`.
+The list of shared GAKS concept catalogs imported by this target lane (e.g., `prog, java, istqb, qa, playwright, junit` or `prog, csharp, istqb, qa, playwright, nunit`). In a GAKS-enabled repository, these map directly to the `"catalogs"` array in `gaks.project.json`.
 
 ### 2.4 `tooling`
-Compile-time and static-analysis gates enforced on all generated and hand-written code in this lane (e.g., JSpecify `@NullMarked` + Error Prone + NullAway for Java; `mypy --strict` / `ruff` for Python; `tsc --noEmit --strict` for TypeScript; `tsc --allowJs --checkJs` for JavaScript ESM).
+Compile-time and static-analysis gates enforced on all generated and hand-written code in this lane (e.g., JSpecify `@NullMarked` + Error Prone + NullAway for Java; `<Nullable>enable</Nullable>` + `<TreatWarningsAsErrors>true</TreatWarningsAsErrors>` + Roslyn `NetAnalyzers` for C# / .NET; `mypy --strict` / `ruff` for Python; `tsc --noEmit --strict` for TypeScript; `tsc --allowJs --checkJs` for JavaScript ESM).
 
 ### 2.5 `constructs` (`realize`, `prefer`, `avoid`)
 - `realize <Archetype-ID> with <Realization-ID>` — binds a language-neutral Tier 1 archetype (`CONCEPT-prog-v1-*` or `CONCEPT-qa-v1-*`) to the exact Tier 2 language/tool concept (`CONCEPT-<lang>-v1-*`) the emitter must produce.
@@ -160,37 +160,37 @@ When an emitter translates a DSL model across multiple target lanes, every M2 co
 
 ### 4.1 Programming Archetypes (`CONCEPT-prog-v1-*`)
 
-| DSL Construct (M2) | Tier 1 Archetype (`prog`) | Java 21++ (`java`) | Python 3.12 (`python`) | TypeScript (`ts`) | JavaScript ESM (`js`) |
-|---|---|---|---|---|---|
-| `model` / `entry` value carrier | `CONCEPT-prog-v1-001-01-immutable-data-carrier` | `CONCEPT-java-v1-002-01-records` (`record`) | `CONCEPT-python-v1-001-01-frozen-dataclass` (`@dataclass(frozen=True, slots=True)`) | `CONCEPT-ts-v1-001-01-readonly-interface-and-type` (`readonly` interface / `as const`) | `CONCEPT-js-v1-001-01-object-freeze-and-destructuring` (`Object.freeze({...})`) |
-| `states` / outcome variants | `CONCEPT-prog-v1-002-01-closed-type-union` | `CONCEPT-java-v1-004-01-sealed-classes` (`sealed interface ... permits`) | `CONCEPT-python-v1-002-01-union-type` (`X \| Y` union) | `CONCEPT-ts-v1-002-01-discriminated-union` (`type U = A \| B`) | `CONCEPT-js-v1-002-01-tagged-object-discriminant` (`{ kind: '...' }`) |
-| `transitions` / `bind` dispatch | `CONCEPT-prog-v1-003-01-exhaustive-branching` | `CONCEPT-java-v1-006-01-pattern-matching-instanceof-and-switch` + `005-01-switch-expressions` | `CONCEPT-python-v1-003-01-structural-pattern-matching` (`match`/`case` + `assert_never`) | `CONCEPT-ts-v1-003-01-exhaustive-switch-never` (`switch` + `never`) | `CONCEPT-js-v1-003-01-switch-with-default-throw` (`switch` + default `throw`) |
-| `optional` field / nullable return | `CONCEPT-prog-v1-004-01-null-safe-optionality` | `CONCEPT-java-v1-019-01-jspecify-and-nullaway` (`@NullMarked`, `@Nullable`) + `013-01-optional-discipline` | `CONCEPT-python-v1-004-01-none-aware-typing` (`T \| None`, strict mypy) | `CONCEPT-ts-v1-004-01-strict-null-checks` (`strictNullChecks`) | `CONCEPT-js-v1-004-01-nullish-coalescing-and-optional-chaining` (`?.`, `??`) |
-| Scoped session / client handle | `CONCEPT-prog-v1-005-01-scoped-resource-cleanup` | `CONCEPT-java-v1-012-01-try-with-resources-and-cleaner` (`try (...)`) | `CONCEPT-python-v1-005-01-context-manager` (`with ...:`) | `CONCEPT-ts-v1-005-01-using-disposable` (`using` / `try-finally`) | `CONCEPT-js-v1-005-01-try-finally-and-explicit-resource-management` |
-| Scoped test fixture | `CONCEPT-prog-v1-006-01-scoped-test-fixture` | `CONCEPT-java-v1-001-01-junit-lifecycle-annotations` (`@BeforeEach`/`@AfterEach`) | `CONCEPT-python-v1-006-01-pytest-yield-fixture` (`@pytest.fixture` + `yield`) | `CONCEPT-ts-v1-006-01-typed-test-fixture-extension` (`test.extend<T>()`) | `CONCEPT-js-v1-006-01-async-fixture-callback` (`async ({ page }, use) =>`) |
-| `parallelForEach` / fan-out | `CONCEPT-prog-v1-007-01-parallel-fan-out` | `CONCEPT-java-v1-009-01-virtual-threads` (`newVirtualThreadPerTaskExecutor`) | `CONCEPT-python-v1-007-01-taskgroup-and-executor` (`TaskGroup` / `Executor`) | `CONCEPT-ts-v1-007-01-typed-promise-concurrency` (`Promise.all`) | `CONCEPT-js-v1-007-01-promise-all-and-allsettled` (`Promise.all`) |
-| Static catalog tables / lists | `CONCEPT-prog-v1-008-01-immutable-collection-literal` | `CONCEPT-java-v1-011-01-immutable-collection-factories` (`List.of`, `Map.of`, `Stream.toList()`) | `CONCEPT-python-v1-008-01-tuple-and-frozenset` (`tuple`, `frozenset`, `MappingProxyType`) | `CONCEPT-ts-v1-008-01-readonly-array-and-const-tuple` (`ReadonlyArray<T>`, `as const`) | `CONCEPT-js-v1-008-01-frozen-array-and-map-set` (`Object.freeze([...])`) |
-| Guard / predicate / transform | `CONCEPT-prog-v1-009-01-higher-order-function` | `CONCEPT-java-v1-014-01-lambdas-and-method-references` (`Predicate<T>`, `::`) | `CONCEPT-python-v1-009-01-callable-and-protocol` (`Callable`, `Protocol`) | `CONCEPT-ts-v1-009-01-generic-function-signature` (`(x: T) => boolean`) | `CONCEPT-js-v1-009-01-arrow-functions-and-closures` (`(x) => ...`) |
-| `env:NAME` / `env-pool:NAME` | `CONCEPT-prog-v1-010-01-external-environment-binding` | `CONCEPT-java-v1-031-01-system-getenv-binding` (`System.getenv`) | `CONCEPT-python-v1-010-01-os-environ-get` (`os.environ.get`) | `CONCEPT-ts-v1-010-01-typed-env-config` (`process.env`) | `CONCEPT-js-v1-010-01-process-env-binding` (`process.env.KEY ?? ...`) |
+| DSL Construct (M2) | Tier 1 Archetype (`prog`) | Java 21++ (`java`) | C# 13 / .NET 10 (`csharp`) | Python 3.12 (`python`) | TypeScript (`ts`) | JavaScript ESM (`js`) |
+|---|---|---|---|---|---|---|
+| `model` / `entry` value carrier | `CONCEPT-prog-v1-001-01-immutable-data-carrier` | `CONCEPT-java-v1-002-01-records` (`record`) | `CONCEPT-csharp-v1-002-01-records` (`sealed record` / `readonly record struct`) | `CONCEPT-python-v1-001-01-frozen-dataclass` (`@dataclass(frozen=True, slots=True)`) | `CONCEPT-ts-v1-001-01-readonly-interface-and-type` (`readonly` interface / `as const`) | `CONCEPT-js-v1-001-01-object-freeze-and-destructuring` (`Object.freeze({...})`) |
+| `states` / outcome variants | `CONCEPT-prog-v1-002-01-closed-type-union` | `CONCEPT-java-v1-004-01-sealed-classes` (`sealed interface ... permits`) | `CONCEPT-csharp-v1-004-01-closed-record-hierarchies` (`abstract record` with `private` ctor + `sealed record` cases) | `CONCEPT-python-v1-002-01-union-type` (`X \| Y` union) | `CONCEPT-ts-v1-002-01-discriminated-union` (`type U = A \| B`) | `CONCEPT-js-v1-002-01-tagged-object-discriminant` (`{ kind: '...' }`) |
+| `transitions` / `bind` dispatch | `CONCEPT-prog-v1-003-01-exhaustive-branching` | `CONCEPT-java-v1-006-01-pattern-matching-instanceof-and-switch` + `005-01-switch-expressions` | `CONCEPT-csharp-v1-005-01-pattern-matching-switch-expressions` (`switch` expression + `CS8509` as error) | `CONCEPT-python-v1-003-01-structural-pattern-matching` (`match`/`case` + `assert_never`) | `CONCEPT-ts-v1-003-01-exhaustive-switch-never` (`switch` + `never`) | `CONCEPT-js-v1-003-01-switch-with-default-throw` (`switch` + default `throw`) |
+| `optional` field / nullable return | `CONCEPT-prog-v1-004-01-null-safe-optionality` | `CONCEPT-java-v1-019-01-jspecify-and-nullaway` (`@NullMarked`, `@Nullable`) + `013-01-optional-discipline` | `CONCEPT-csharp-v1-019-01-nullable-reference-types` (`<Nullable>enable</Nullable>`, `T?`, `[NotNullWhen]`) | `CONCEPT-python-v1-004-01-none-aware-typing` (`T \| None`, strict mypy) | `CONCEPT-ts-v1-004-01-strict-null-checks` (`strictNullChecks`) | `CONCEPT-js-v1-004-01-nullish-coalescing-and-optional-chaining` (`?.`, `??`) |
+| Scoped session / client handle | `CONCEPT-prog-v1-005-01-scoped-resource-cleanup` | `CONCEPT-java-v1-012-01-try-with-resources-and-cleaner` (`try (...)`) | `CONCEPT-csharp-v1-012-01-using-declarations-and-async-disposable` (`using var` / `await using var`) | `CONCEPT-python-v1-005-01-context-manager` (`with ...:`) | `CONCEPT-ts-v1-005-01-using-disposable` (`using` / `try-finally`) | `CONCEPT-js-v1-005-01-try-finally-and-explicit-resource-management` |
+| Scoped test fixture | `CONCEPT-prog-v1-006-01-scoped-test-fixture` | `CONCEPT-java-v1-001-01-junit-lifecycle-annotations` (`@BeforeEach`/`@AfterEach`) | `CONCEPT-csharp-v1-001-01-test-fixture-lifecycle` (NUnit `[SetUp]`/`[TearDown]` or xUnit `IAsyncLifetime`) | `CONCEPT-python-v1-006-01-pytest-yield-fixture` (`@pytest.fixture` + `yield`) | `CONCEPT-ts-v1-006-01-typed-test-fixture-extension` (`test.extend<T>()`) | `CONCEPT-js-v1-006-01-async-fixture-callback` (`async ({ page }, use) =>`) |
+| `parallelForEach` / fan-out | `CONCEPT-prog-v1-007-01-parallel-fan-out` | `CONCEPT-java-v1-009-01-virtual-threads` (`newVirtualThreadPerTaskExecutor`) | `CONCEPT-csharp-v1-009-01-parallel-foreach-async-and-tasks` (`Parallel.ForEachAsync` / `Task.WhenAll`) | `CONCEPT-python-v1-007-01-taskgroup-and-executor` (`TaskGroup` / `Executor`) | `CONCEPT-ts-v1-007-01-typed-promise-concurrency` (`Promise.all`) | `CONCEPT-js-v1-007-01-promise-all-and-allsettled` (`Promise.all`) |
+| Static catalog tables / lists | `CONCEPT-prog-v1-008-01-immutable-collection-literal` | `CONCEPT-java-v1-011-01-immutable-collection-factories` (`List.of`, `Map.of`, `Stream.toList()`) | `CONCEPT-csharp-v1-011-01-collection-expressions-and-frozen-collections` (`[...]` to `IReadOnlyList<T>` / `FrozenDictionary<K,V>`) | `CONCEPT-python-v1-008-01-tuple-and-frozenset` (`tuple`, `frozenset`, `MappingProxyType`) | `CONCEPT-ts-v1-008-01-readonly-array-and-const-tuple` (`ReadonlyArray<T>`, `as const`) | `CONCEPT-js-v1-008-01-frozen-array-and-map-set` (`Object.freeze([...])`) |
+| Guard / predicate / transform | `CONCEPT-prog-v1-009-01-higher-order-function` | `CONCEPT-java-v1-014-01-lambdas-and-method-references` (`Predicate<T>`, `::`) | `CONCEPT-csharp-v1-014-01-lambdas-and-method-groups` (`Func<T, bool>` / `Predicate<T>` / method group) | `CONCEPT-python-v1-009-01-callable-and-protocol` (`Callable`, `Protocol`) | `CONCEPT-ts-v1-009-01-generic-function-signature` (`(x: T) => boolean`) | `CONCEPT-js-v1-009-01-arrow-functions-and-closures` (`(x) => ...`) |
+| `env:NAME` / `env-pool:NAME` | `CONCEPT-prog-v1-010-01-external-environment-binding` | `CONCEPT-java-v1-031-01-system-getenv-binding` (`System.getenv`) | `CONCEPT-csharp-v1-031-01-environment-variable-binding` (`Environment.GetEnvironmentVariable`) | `CONCEPT-python-v1-010-01-os-environ-get` (`os.environ.get`) | `CONCEPT-ts-v1-010-01-typed-env-config` (`process.env`) | `CONCEPT-js-v1-010-01-process-env-binding` (`process.env.KEY ?? ...`) |
 
 ### 4.2 QA & Test Automation Archetypes (`CONCEPT-istqb-v1-*` → `CONCEPT-qa-v1-*` → Tool/Runner)
 
-| ISTQB Foundation (`istqb`) | QA Archetype (`qa`) | Playwright (`playwright`) | Selenium 4 (`selenium`) | Runner Realization (`junit` / `pytest` / `pwtest`) |
+| ISTQB Foundation (`istqb`) | QA Archetype (`qa`) | Playwright (`playwright`) | Selenium 4 (`selenium`) | Runner Realization (`junit` / `nunit` / `xunit` / `pytest` / `pwtest`) |
 |---|---|---|---|---|
-| `012-01-test-oracle`, `014-01-entry-and-exit-criteria` | `001-01-arrange-act-assert` | Setup → Action → `expect(locator)` | Setup → Action → `wait.until` + `assertEquals` | JUnit `@Test` / pytest `def test_*` / PW `test(...)` |
+| `012-01-test-oracle`, `014-01-entry-and-exit-criteria` | `001-01-arrange-act-assert` | Setup → Action → `expect(locator)` | Setup → Action → `wait.until` + `assertEquals` | JUnit `@Test` / NUnit `[Test]` / xUnit `[Fact]` / pytest `def test_*` / PW `test(...)` |
 | `005-01-test-types` | `002-01-the-locator-ladder` | `002-01-semantic-locators` (`getByRole`, `getByLabel`, `getByTestId`) | `002-01-by-locators-and-webelement` (`By.id`, `By.cssSelector`, `RelativeLocator`) | — |
 | `006-01-static-vs-dynamic-testing` | `003-01-synchronization-and-actionability` | `003-01-auto-waiting-and-actionability` | `003-01-webdriverwait-and-expected-conditions` | — |
-| `013-01-confirmation-vs-regression-testing` | `004-01-session-and-context-isolation` | `001-01-browser-context-page-hierarchy` + `008-01-storage-state-reuse` | `001-01-webdriver-session-lifecycle` + `010-01-remote-webdriver-and-grid` | `junit-001` / `pytest-001` / `pwtest-001` |
+| `013-01-confirmation-vs-regression-testing` | `004-01-session-and-context-isolation` | `001-01-browser-context-page-hierarchy` + `008-01-storage-state-reuse` | `001-01-webdriver-session-lifecycle` + `010-01-remote-webdriver-and-grid` | `junit-001` / `nunit-001` / `xunit-001` / `pytest-001` / `pwtest-001` |
 | `004-01-test-levels`, `014-01-entry-and-exit-criteria` | `006-01-api-fixture-seeding` | `005-01-api-request-context` | `005-01-external-http-seeding` | Fixture precondition |
-| `012-01-test-oracle` | `007-01-hard-vs-soft-assertions` | `004-01-web-first-assertions` | `004-01-one-shot-dom-assertions` | `junit-003-assertall` / `pytest-003-assert` / `pwtest-003-expect-soft` |
-| `001-01-error-defect-failure`, `015-01-defect-lifecycle` | `008-01-failure-funnel-and-artifacts` | `006-01-trace-viewer-and-artifacts` | `006-01-takes-screenshot-and-logs` | `junit-004-testwatcher` / `pytest-004-makereport` / `pwtest-004-automatic-trace` |
-| `007-01-equivalence-partitioning`, `008-01-boundary-value-analysis` | Data-driven parameterization | — | — | `junit-002-parameterized-test` / `pytest-002-mark-parametrize` / `pwtest-002-data-driven-test-loop` |
+| `012-01-test-oracle` | `007-01-hard-vs-soft-assertions` | `004-01-web-first-assertions` | `004-01-one-shot-dom-assertions` | `junit-003-assertall` / `nunit-003-assert-multiple` / `pytest-003-assert` / `pwtest-003-expect-soft` |
+| `001-01-error-defect-failure`, `015-01-defect-lifecycle` | `008-01-failure-funnel-and-artifacts` | `006-01-trace-viewer-and-artifacts` | `006-01-takes-screenshot-and-logs` | `junit-004-testwatcher` / `nunit-004-testcontext` / `pytest-004-makereport` / `pwtest-004-automatic-trace` |
+| `007-01-equivalence-partitioning`, `008-01-boundary-value-analysis` | Data-driven parameterization | — | — | `junit-002-parameterized-test` / `nunit-002-testcasesource` / `xunit-002-theory` / `pytest-002-mark-parametrize` / `pwtest-002-data-driven-test-loop` |
 
 ---
 
 ## 5. Reference Target Profiles for Multi-Lane Projects
 
-Below are the four standard Target Profiles used in multi-lane QA and application codebases:
+Below are the standard Target Profiles used in multi-lane QA and application codebases:
 
 ### 5.1 Lane 1: Python 3.12 + pytest + Playwright (`python_312`)
 - **Language & Tooling:** Python 3.12+, `pytest` 8.x, `playwright` Python sync API, `ruff` / `mypy --strict`.
@@ -201,11 +201,73 @@ Below are the four standard Target Profiles used in multi-lane QA and applicatio
 - **Key Realizations:** `record` with compact constructors for immutable data carriers; `sealed interface ... permits ...` + exhaustive switch expressions with record patterns; `List.of` / `Map.of` / `Stream.toList()` for unmodifiable collections; `var` for local variables with clear right-hand types; multi-line text blocks `"""..."""`; `try-with-resources` on `Playwright` / `Browser` / `BrowserContext`.
 - **Refused Anti-Patterns:** Double-brace initialization (`CONCEPT-java-v1-030-01-double-brace-initialization-antipattern`), non-standard javac AST plugins like Manifold (`CONCEPT-java-v1-028-01-manifold-compiler-plugin-tradeoffs`), Lombok `@Data`/`@Value` where standard `record` applies (`CONCEPT-java-v1-027-01-selective-lombok-with-modern-java`).
 
-### 5.3 Lane 3: TypeScript + `@playwright/test` (`ts_pwtest`)
+### 5.3 Lane 3: Modern C# 13 / .NET 10 (`csharp_13_core`, `csharp_13_qa`, `csharp_13_win_compiler`)
+
+The C# / .NET target lane targets **Windows** as the primary OS while preserving cross-platform execution on **Linux and macOS**. Tooling preference follows **1. C# native → 2. Java → 3. Python**. Three clean variants cover distinct levels of build coupling and OS surface:
+
+#### Variant A — `csharp_13_core` (Portable Cross-OS Core & Data-Hosted Gates)
+- **Target OS & Runtime:** Windows, Linux, and macOS via portable `net10.0` (or `net8.0` LTS baseline), C# 13+.
+- **Language & Tooling:** `<Nullable>enable</Nullable>`, `<ImplicitUsings>enable</ImplicitUsings>`, `<TreatWarningsAsErrors>true</TreatWarningsAsErrors>`, `<AnalysisLevel>latest-all</AnalysisLevel>`, **xUnit** (`2.9+` / `v3`) or **NUnit 4**, **YamlDotNet** / `System.Text.Json` source generators, and **Roslyn** (`Microsoft.CodeAnalysis.CSharp`) for AST code emission and source-inspection gates (`CSharpSyntaxTree.ParseText`, without compiling).
+- **Runnable Example:** [`examples/csharp-yaml-gates`](../examples/csharp-yaml-gates/README.md) (data-hosted YAML model + 10 declared gates + 15 planted failures) and [`examples/csharp-antlr-minimal`](../examples/csharp-antlr-minimal/README.md) (grammar-hosted ANTLR 4 + Roslyn `SyntaxFactory`).
+
+#### Variant B — `csharp_13_qa` (Cross-OS Test Automation & Drop-In QA Lane)
+- **Target OS & Runtime:** Windows primary (Edge/Chrome/Desktop resolution matrices), full Linux & macOS CI execution (`net10.0`).
+- **Language & Tooling:** Variant A + **Microsoft.Playwright** (`1.49+`) and/or **Selenium.WebDriver** (`4.27+`), **NUnit 4** (`[Test]`, `[TestCaseSource]`, `[Category]`, `Assert.Multiple`) or **xUnit**, plus **Reqnroll** when Gherkin `.feature` step binding is required.
+- **Key Realizations:** `sealed record` and `readonly record struct` for catalog entries and state payloads; `abstract record` with `private` constructor + `sealed record` cases for closed type unions; exhaustive `switch` expressions with `CS8509` promoted to error; C# 12+ collection expressions `[...]` backed by `IReadOnlyList<T>` and `FrozenDictionary<K,V>`; `using var` / `await using var` for deterministic driver/context cleanup.
+
+```dsl
+target csharp_13_qa {
+    description "Modern C# 13 on .NET 10 (Windows-first, Linux/macOS portable) + NUnit 4 + Playwright + Roslyn"
+    language    csharp "13"
+    runner      nunit "4.2"
+    driver      playwright "1.49"
+
+    catalogs    prog, csharp, istqb, qa, playwright, nunit
+
+    tooling {
+        nullability   nullable_reference_types "enable"
+        static_check  roslyn_analyzers "latest-all"
+        compiler_args "-warnaserror", "-nullable:enable"
+    }
+
+    constructs {
+        realize CONCEPT-prog-v1-001-01-immutable-data-carrier       with CONCEPT-csharp-v1-002-01-records
+        realize CONCEPT-prog-v1-002-01-closed-type-union            with CONCEPT-csharp-v1-004-01-closed-record-hierarchies
+        realize CONCEPT-prog-v1-003-01-exhaustive-branching         with CONCEPT-csharp-v1-005-01-pattern-matching-switch-expressions
+        realize CONCEPT-prog-v1-004-01-null-safe-optionality        with CONCEPT-csharp-v1-019-01-nullable-reference-types
+        realize CONCEPT-prog-v1-005-01-scoped-resource-cleanup      with CONCEPT-csharp-v1-012-01-using-declarations-and-async-disposable
+        realize CONCEPT-prog-v1-006-01-scoped-test-fixture          with CONCEPT-csharp-v1-001-01-test-fixture-lifecycle
+        realize CONCEPT-prog-v1-007-01-parallel-fan-out             with CONCEPT-csharp-v1-009-01-parallel-foreach-async-and-tasks
+        realize CONCEPT-prog-v1-008-01-immutable-collection-literal with CONCEPT-csharp-v1-011-01-collection-expressions-and-frozen-collections
+        realize CONCEPT-prog-v1-009-01-higher-order-function        with CONCEPT-csharp-v1-014-01-lambdas-and-method-groups
+        realize CONCEPT-prog-v1-010-01-external-environment-binding with CONCEPT-csharp-v1-031-01-environment-variable-binding
+
+        prefer  CONCEPT-csharp-v1-003-01-file-scoped-namespaces-and-primary-constructors
+        prefer  CONCEPT-csharp-v1-008-01-raw-string-literals
+
+        avoid   CONCEPT-csharp-v1-030-01-mutable-poco-without-required-or-init
+        avoid   CONCEPT-csharp-v1-028-01-blocking-task-result-or-wait-antipattern
+    }
+
+    budget {
+        max_method_lines        40
+        max_nesting_depth       3
+        max_parameters          5
+    }
+}
+```
+
+#### Variant C — `csharp_13_win_compiler` (Compile-Time Roslyn Source Generator + Windows-Native Extensions)
+- **Target OS & Runtime:** Multi-targeted `<TargetFrameworks>net10.0;net10.0-windows</TargetFrameworks>` — Windows primary with native OS APIs, while keeping the `net10.0` target runnable on Linux and macOS.
+- **Derivation:** In-compiler **Roslyn Incremental Source Generator (`IIncrementalGenerator`)** consuming `<AdditionalFiles Include="model/**/*.dsl" />` during `dotnet build` so IDE IntelliSense sees generated C# types immediately without an external codegen script.
+- **Windows-Native Surface:** Uses `[SupportedOSPlatform("windows")]` (enforced by `CA1416` platform compatibility analyzer) around Windows-specific automation/desktop APIs (Windows UIAutomation / FlaUI, Win32 `[LibraryImport]`, Registry, or WPF/WinUI hosts).
+- **Runnable Example:** [`examples/csharp-roslyn-sourcegen`](../examples/csharp-roslyn-sourcegen/README.md) (`KernelDslIncrementalGenerator` + partial transition hooks + `[SupportedOSPlatform("windows")]` host extension).
+
+### 5.4 Lane 4: TypeScript + `@playwright/test` (`ts_pwtest`)
 - **Language & Tooling:** TypeScript 5.6+, `@playwright/test` 1.49+, `tsconfig.json` with `"strict": true`, `"noUncheckedIndexedAccess": true`, `"exactOptionalPropertyTypes": true`.
 - **Key Realizations:** `readonly` interfaces and `as const` objects/tuples (`CONCEPT-ts-v1-001-01-readonly-interface-and-type`, `008-01-readonly-array-and-const-tuple`); discriminated unions with exhaustive `never` checks (`CONCEPT-ts-v1-002-01-discriminated-union`, `003-01-exhaustive-switch-never`); strongly-typed `test.extend<Fixtures>()` (`CONCEPT-ts-v1-006-01-typed-test-fixture-extension`, `CONCEPT-pwtest-v1-001-01-test-extend-fixtures`); web-first `await expect(locator)...` assertions.
 
-### 5.4 Lane 4: JavaScript ESM + `@playwright/test` (`js_esm_pwtest`)
+### 5.5 Lane 5: JavaScript ESM + `@playwright/test` (`js_esm_pwtest`)
 - **Language & Tooling:** Node 22+ ES Modules (`"type": "module"`), `@playwright/test` 1.49+, JSDoc `@ts-check` for zero-build static verification.
 - **Key Realizations:** `Object.freeze({...})` and frozen arrays (`CONCEPT-js-v1-001-01-object-freeze-and-destructuring`, `008-01-frozen-array-and-map-set`); optional chaining `?.` and nullish coalescing `??` (`CONCEPT-js-v1-004-01-nullish-coalescing-and-optional-chaining`); `test.extend({...})` async fixture callbacks (`CONCEPT-js-v1-006-01-async-fixture-callback`).
 

@@ -269,7 +269,7 @@ DSL-First is paradigm-agnostic. The metamodel — `Domain / Level / Model / Stat
 | Parse step | lexer + parser → AST | none (`read-string`) |
 | Derivation | generator → source text | interpret, or macro-expand |
 
-The choice is mostly dictated by your host language, not by taste. One correction to a common reading of the table: **data-hosted is not only for Lisps.** Any language that can read a data file and resolve a name to a callable at run time can host a data-hosted model — Python with TOML or JSON and `importlib`, Java with YAML or JSON and reflection. What a Lisp adds is that the model and the code share one syntax, which is a convenience and not a requirement. → Worked examples: [Python (TOML, standard library only)](../examples/python-toml-gates/README.md) and [Java (YAML and reflection)](../examples/java-yaml-gates/README.md). **The model, the single-source-of-truth discipline, and the whole methodology apply to both** — only "how derivation works" differs. The rest of this guide is written for both bindings: where a section is necessarily concrete it shows the grammar-hosted form *and* its data-hosted counterpart (e.g. §2.2 pipelines, §5.3.4, §8.5), so neither is the default.
+The choice is mostly dictated by your host language, not by taste. One correction to a common reading of the table: **data-hosted is not only for Lisps.** Any language that can read a data file and resolve a name to a callable at run time can host a data-hosted model — Python with TOML or JSON and `importlib`, Java with YAML or JSON and reflection, C# / .NET with YAML or JSON and `System.Reflection`. What a Lisp adds is that the model and the code share one syntax, which is a convenience and not a requirement. → Worked examples: [Python (TOML, standard library only)](../examples/python-toml-gates/README.md), [Java (YAML and reflection)](../examples/java-yaml-gates/README.md), and [C# / .NET (YAML, reflection, and Roslyn)](../examples/csharp-yaml-gates/README.md). **The model, the single-source-of-truth discipline, and the whole methodology apply to both** — only "how derivation works" differs. The rest of this guide is written for both bindings: where a section is necessarily concrete it shows the grammar-hosted form *and* its data-hosted counterpart (e.g. §2.2 pipelines, §5.3.4, §8.5), so neither is the default.
 
 ---
 
@@ -951,13 +951,14 @@ Data-hosted, the interpreter is just a function, so the test is just a function 
 
 ### 5.5 Target Profiles and the Two-Tier Concept Ontology
 
-When an emitter translates a DSL model (M2) into host code (Java, Python, TypeScript, JavaScript), it is performing an ontological mapping from **platform-independent domain concepts** to **target-language constructs**. Left implicit, that mapping drifts across generators or relies on whatever legacy idiom an AI assistant happens to recall.
+When an emitter translates a DSL model (M2) into host code (Java, C# / .NET, Python, TypeScript, JavaScript), it is performing an ontological mapping from **platform-independent domain concepts** to **target-language constructs**. Left implicit, that mapping drifts across generators or relies on whatever legacy idiom an AI assistant happens to recall.
 
 The **[Target Profile Specification](TARGET_DSL.md)** makes this platform binding explicit through a two-tier concept ontology (maintained as shared catalogs when paired with GAKS):
 
 1. **Tier 1 — Abstract Programming Archetypes (`CONCEPT-prog-v1-*`):** Language-neutral constructs required by DSL-First generators — *Immutable Data Carrier* (`001`), *Closed Type Union* (`002`), *Exhaustive Pattern Branching* (`003`), *Null-Safe Optionality* (`004`), *Scoped Resource Cleanup* (`005`), *Scoped Test Fixture* (`006`), *Parallel Fan-Out* (`007`), *Immutable Collection Literal* (`008`), *Higher-Order Function* (`009`), and *External Environment Binding* (`010`).
-2. **Tier 2 — Host-Language Realizations (`CONCEPT-{java,python,ts,js}-v1-*`):** Concrete language constructs linked via `realizes:` to their Tier 1 archetype and `contrasts-with:` to sibling languages:
+2. **Tier 2 — Host-Language Realizations (`CONCEPT-{java,csharp,python,ts,js}-v1-*`):** Concrete language constructs linked via `realizes:` to their Tier 1 archetype and `contrasts-with:` to sibling languages:
    - **Java 21++ (`java`):** `record` (`002`), `sealed interface` (`004`), pattern-matching `switch` (`006`), JSpecify `@NullMarked` + Error Prone/NullAway (`019`), `try-with-resources` (`012`), `List.of`/`Map.of` (`011`), Virtual Threads (`009`), `var` (`003`), text blocks (`008`).
+   - **C# 13 / .NET 10 (`csharp`):** `sealed record` / `readonly record struct` (`002`), closed `abstract record` hierarchies (`004`), pattern-matching `switch` expressions with `CS8509` as error (`005`), Nullable Reference Types `<Nullable>enable</Nullable>` (`019`), `using var` / `await using var` (`012`), C# 12+ collection expressions `[...]` & `FrozenDictionary<K,V>` (`011`), `Parallel.ForEachAsync` / `Task.WhenAll` (`009`), file-scoped namespaces & primary constructors (`003`), raw string literals `"""..."""` (`008`). Three profile variants cover portable apps/gates (`csharp_13_core`), cross-OS QA (`csharp_13_qa`), and in-compiler Roslyn `IIncrementalGenerator` + `net10.0-windows` (`csharp_13_win_compiler`).
    - **Python 3.12 (`python`):** `@dataclass(frozen=True, slots=True)` (`001`), `X | Y` unions (`002`), `match`/`case` + `assert_never` (`003`), `T | None` strict typing (`004`), `with` context managers (`005`), `yield` fixtures (`006`).
    - **TypeScript (`ts`):** `readonly` interfaces & `as const` (`001`), discriminated unions (`002`), exhaustive `never` narrowing (`003`), `strictNullChecks` (`004`), `using` / `Disposable` (`005`), `test.extend<T>()` (`006`).
    - **JavaScript ESM (`js`):** `Object.freeze({...})` (`001`), tagged discriminants (`002`), `?.` and `??` (`004`), `try/finally` (`005`), JSDoc `@ts-check`.
@@ -1236,7 +1237,7 @@ How derivation hooks into your build depends on the binding. **Grammar-hosted** 
 </Target>
 ```
 
-(Alternatively, package the ANTLR + Roslyn pipeline as a Roslyn incremental source generator implementing `IIncrementalGenerator` with `<AdditionalFiles Include="Resources/domain.dsl" />` so the C# compiler runs it in-process during `dotnet build`.)
+(Alternatively, package the pipeline as a Roslyn incremental source generator implementing `IIncrementalGenerator` with `<AdditionalFiles Include="model/domain.dsl" />` so the C# compiler runs it in-process during `dotnet build` — see the runnable [`examples/csharp-roslyn-sourcegen`](../examples/csharp-roslyn-sourcegen/README.md) example.)
 
 ### 8.4 npm/Node.js Integration
 

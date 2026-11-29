@@ -5,7 +5,7 @@
 **Version**: 1.1
 **Who reads this document**: the **AI coding assistant**. It follows this guide when it adds a rule to a project, and when it adds a model that existing rules must cover. You can read it too.
 **Prerequisites**: **none.** The TL;DR below says what the guide needs you to know. The [Methodology Guide](DSL_FIRST_METHODOLOGY_GUIDE.md) §3.5 says *why* conformance exists. This guide says *how to run it for years*, and it can be applied to a project that uses no other part of the methodology.
-**Runnable companion**: [`examples/python-toml-gates`](../examples/python-toml-gates/README.md) implements every rule below in about 900 lines of Python with no dependency. Every claim of the form "the build fails when…" can be watched there. [`examples/java-yaml-gates`](../examples/java-yaml-gates/README.md) is the same application, model and gates in Java.
+**Runnable companion**: [`examples/python-toml-gates`](../examples/python-toml-gates/README.md) implements every rule below in about 900 lines of Python with no dependency. Every claim of the form "the build fails when…" can be watched there. [`examples/java-yaml-gates`](../examples/java-yaml-gates/README.md) and [`examples/csharp-yaml-gates`](../examples/csharp-yaml-gates/README.md) are the same application, model and gates in Java and C# / .NET.
 
 > **Origin**: Part of the [DSL-First Methodology](https://github.com/everapp-org/dsl-first) open-source project.
 > **License**: Apache 2.0 — see [LICENSE](../LICENSE)
@@ -25,7 +25,7 @@
 | stop defects in the joins between operations | *"Use section 3. Declare the wirings of this model, and add the gate that compares the types of the two ends."* | §3 |
 | make visible what is promised and not built | *"Use section 7. Give each operation a status, and list the not-built ones with their reasons."* | §7 |
 | have one name for one thing | *"Use section 9. Write the vocabulary file, and add the gate that refuses a refused word."* | §9 |
-| start from code that runs | copy the gate runner of [`python-toml-gates`](../examples/python-toml-gates/README.md) or of [`java-yaml-gates`](../examples/java-yaml-gates/README.md), and replace the gate functions | §13 |
+| start from code that runs | copy the gate runner of [`python-toml-gates`](../examples/python-toml-gates/README.md), [`java-yaml-gates`](../examples/java-yaml-gates/README.md), or [`csharp-yaml-gates`](../examples/csharp-yaml-gates/README.md), and replace the gate functions | §13 |
 
 ---
 
@@ -337,27 +337,27 @@ The runtime can also refuse directly. In the companion example the bus refuses a
 
 ---
 
-## 13. Bindings: Python, Java and others
+## 13. Bindings: Python, Java, C# and others
 
 Nothing in this guide needs a particular language. Each technique needs one capability from the host.
 
-| technique | needs | Python | Java |
-|---|---|---|---|
-| model as data | a data format with a standard reader | TOML (`tomllib`, standard library from 3.11), JSON, YAML | YAML with SnakeYAML, or JSON or YAML with Jackson; or records and annotations as an internal DSL |
-| a pointer resolves | name → callable at run time | `importlib.import_module` + `getattr` | `Class.forName` + `getMethod` with the parameter types, so the shape is checked too; or `ServiceLoader` |
-| one registration site | a scan of source for a call | `ast.walk` over `ast.Call` nodes | the parser of the JDK compiler (`com.sun.source`), with no extra library; or an ArchUnit rule |
-| wiring types agree | both ends declared in the model | plain comparison of the declared types | the same; or generate typed adapters and let `javac` refuse |
-| derived files are fresh | deterministic generation | regenerate in memory, compare | regenerate in memory, compare; or regenerate in `generate-sources`, then `git diff --exit-code` |
-| planted failures | copy a tree, edit a file, run a process | `shutil.copytree` + `subprocess` | a copy in a temporary directory and the gates in the same JVM; or the Python script |
-| runs on every change | a build hook | pre-commit + CI: `python3 tools/validate.py` | `mvn verify` (the tests run the gates) or a Gradle `check` task |
+| technique | needs | Python | Java | C# / .NET |
+|---|---|---|---|---|
+| model as data | a data format with a standard reader | TOML (`tomllib`, standard library from 3.11), JSON, YAML | YAML with SnakeYAML, or JSON or YAML with Jackson; or records and annotations as an internal DSL | YAML with YamlDotNet, or JSON with `System.Text.Json` |
+| a pointer resolves | name → callable at run time | `importlib.import_module` + `getattr` | `Class.forName` + `getMethod` with the parameter types, so the shape is checked too; or `ServiceLoader` | `Assembly.GetType` + `GetMethod` with the parameter types (`BindingFlags.Public \| BindingFlags.Static`), checking the shape |
+| one registration site | a scan of source for a call | `ast.walk` over `ast.Call` nodes | the parser of the JDK compiler (`com.sun.source`), with no extra library; or an ArchUnit rule | Roslyn `CSharpSyntaxTree.ParseText` walking `InvocationExpressionSyntax` and `IdentifierNameSyntax`, with no compilation |
+| wiring types agree | both ends declared in the model | plain comparison of the declared types | the same; or generate typed adapters and let `javac` refuse | the same; or generate typed adapters via Roslyn and let `dotnet build` refuse |
+| derived files are fresh | deterministic generation | regenerate in memory, compare | regenerate in memory, compare; or regenerate in `generate-sources`, then `git diff --exit-code` | regenerate in memory, compare; or run a `BeforeTargets="CoreCompile"` MSBuild target |
+| planted failures | copy a tree, edit a file, run a process | `shutil.copytree` + `subprocess` | a copy in a temporary directory and the gates in the same JVM; or the Python script | a copy in a temporary directory and the gates in the same .NET process |
+| runs on every change | a build hook | pre-commit + CI: `python3 tools/validate.py` | `mvn verify` (the tests run the gates) or a Gradle `check` task | `dotnet test` (the tests run the gates and planted failures) |
 
 Two notes.
 
-**Data-hosted is not only for Lisps.** The Methodology Guide §2.5 presents the data-hosted binding with Clojure. Any language that can read a data file and resolve a name to a callable can host one. Python does it with the standard library, and Java does it with one YAML reader and reflection, as the two companion examples show. What a Lisp adds is that the model and the code share one syntax. That is a convenience, not a requirement.
+**Data-hosted is not only for Lisps.** The Methodology Guide §2.5 presents the data-hosted binding with Clojure. Any language that can read a data file and resolve a name to a callable can host one. Python does it with the standard library, and Java and C# / .NET do it with one YAML reader and reflection, as the three companion examples show. What a Lisp adds is that the model and the code share one syntax. That is a convenience, not a requirement.
 
-**The gates can be in a different language from the application.** A gate reads files. The declared model, the baseline files and the planted failures are language-neutral data. A Java application can keep its gates in a Python script. The gate then cannot share a bug with the code it checks.
+**The gates can be in a different language from the application.** A gate reads files. The declared model, the baseline files and the planted failures are language-neutral data. A Java or C# application can keep its gates in a Python script. The gate then cannot share a bug with the code it checks.
 
-Both columns are run, not only listed. [`python-toml-gates`](../examples/python-toml-gates/README.md) is the reference, and [`java-yaml-gates`](../examples/java-yaml-gates/README.md) is the same application, model and gates in Java. In each Java cell, the first mechanism is the one that the example runs. A mechanism after "or" is an alternative that this repository does not run. The existing [`java-antlr-minimal`](../examples/java-antlr-minimal/README.md) example shows the *derivation* side for Java in the grammar-hosted binding, and its `verify-generated-preview.sh` is a `docs-fresh` gate in shell.
+All three columns are run, not only listed. [`python-toml-gates`](../examples/python-toml-gates/README.md) is the reference, and [`java-yaml-gates`](../examples/java-yaml-gates/README.md) and [`csharp-yaml-gates`](../examples/csharp-yaml-gates/README.md) are the same application, model and gates in Java and C# / .NET. In each Java and C# cell, the first mechanism is the one that the example runs. A mechanism after "or" is an alternative that this repository does not run. The existing [`java-antlr-minimal`](../examples/java-antlr-minimal/README.md) and [`csharp-antlr-minimal`](../examples/csharp-antlr-minimal/README.md) examples show the *derivation* side for Java and C# in the grammar-hosted binding, and their `verify-generated-preview.sh` scripts are `docs-fresh` gates in shell.
 
 ---
 

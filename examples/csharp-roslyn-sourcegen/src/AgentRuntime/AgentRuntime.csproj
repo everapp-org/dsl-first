@@ -1,0 +1,26 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <!-- Portable across Windows, Linux, and macOS. On Windows hosts that also build
+         WPF/WinUI/Win32 desktop slices, multi-target with <TargetFrameworks>net10.0;net10.0-windows</TargetFrameworks>. -->
+    <TargetFramework>net10.0</TargetFramework>
+    <LangVersion>latest</LangVersion>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
+    <RootNamespace>Everapp.Generated</RootNamespace>
+    <!-- Emit compiler-generated .g.cs files to obj/generated/ so they can also be inspected on disk -->
+    <EmitCompilerGeneratedFiles>true</EmitCompilerGeneratedFiles>
+    <CompilerGeneratedFilesOutputPath>$(BaseIntermediateOutputPath)generated</CompilerGeneratedFilesOutputPath>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <!-- Wire the Roslyn Incremental Source Generator directly into the C# compiler pipeline -->
+    <ProjectReference Include="..\DslSourceGenerator\DslSourceGenerator.csproj"
+                      OutputItemType="Analyzer"
+                      ReferenceOutputAssembly="false" />
+    <!-- Feed the authoritative DSL model into the compiler as an AdditionalFile -->
+    <AdditionalFiles Include="..\..\model\domain.dsl" />
+  </ItemGroup>
+
+</Project>

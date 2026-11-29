@@ -1,0 +1,9 @@
+<Solution>
+  <Folder Name="/src/">
+    <Project Path="src/AgentRuntime/AgentRuntime.csproj" />
+    <Project Path="src/DslSourceGenerator/DslSourceGenerator.csproj" />
+  </Folder>
+  <Folder Name="/tests/">
+    <Project Path="tests/AgentRuntime.Tests/AgentRuntime.Tests.csproj" />
+  </Folder>
+</Solution>

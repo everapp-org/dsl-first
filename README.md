@@ -125,15 +125,15 @@ You do not need all six files, and you do not need to read any of them. **Each f
 
 | you want to | copy this file | example that runs |
 |---|---|---|
-| build a new application from an idea or a specification | [`DSL_FIRST_METHODOLOGY_GUIDE.md`](dsl_first_methodology/DSL_FIRST_METHODOLOGY_GUIDE.md) + [`KERNEL_DSL.md`](dsl_first_methodology/KERNEL_DSL.md) | [`java-antlr-minimal`](examples/java-antlr-minimal/README.md), [`csharp-antlr-minimal`](examples/csharp-antlr-minimal/README.md), [`clojure-edn-minimal`](examples/clojure-edn-minimal/README.md) |
+| build a new application from an idea or a specification | [`DSL_FIRST_METHODOLOGY_GUIDE.md`](dsl_first_methodology/DSL_FIRST_METHODOLOGY_GUIDE.md) + [`KERNEL_DSL.md`](dsl_first_methodology/KERNEL_DSL.md) | [`java-antlr-minimal`](examples/java-antlr-minimal/README.md), [`csharp-antlr-minimal`](examples/csharp-antlr-minimal/README.md), [`csharp-roslyn-sourcegen`](examples/csharp-roslyn-sourcegen/README.md), [`clojure-edn-minimal`](examples/clojure-edn-minimal/README.md) |
 | get a short, readable model of a legacy codebase | [`KERNEL_DSL.md`](dsl_first_methodology/KERNEL_DSL.md) | — |
 | model a step-by-step procedure, with its failure handling | [`BEHAVIOR_DSL.md`](dsl_first_methodology/BEHAVIOR_DSL.md) | — |
 | get documentation where each claim shows PASS or FAIL | [`VERIFICATION_DSL.md`](dsl_first_methodology/VERIFICATION_DSL.md) | — |
 | generate tests for an existing system | [`DSL_FIRST_QA_GUIDE.md`](dsl_first_methodology/DSL_FIRST_QA_GUIDE.md) | — |
-| know that a green test suite can fail | [`DSL_FIRST_QA_GUIDE.md`](dsl_first_methodology/DSL_FIRST_QA_GUIDE.md), §13 only | [`python-toml-gates`](examples/python-toml-gates/README.md), [`java-yaml-gates`](examples/java-yaml-gates/README.md) |
-| add a rule to an old project, and not break the build | [`DSL_FIRST_GATES_GUIDE.md`](dsl_first_methodology/DSL_FIRST_GATES_GUIDE.md) | [`python-toml-gates`](examples/python-toml-gates/README.md), [`java-yaml-gates`](examples/java-yaml-gates/README.md) |
-| stop defects in the joins between operations | [`KERNEL_DSL.md`](dsl_first_methodology/KERNEL_DSL.md), §3.8 | [`python-toml-gates`](examples/python-toml-gates/README.md), [`java-yaml-gates`](examples/java-yaml-gates/README.md) |
-| make visible what is promised and not built | [`KERNEL_DSL.md`](dsl_first_methodology/KERNEL_DSL.md), §3.7 | [`python-toml-gates`](examples/python-toml-gates/README.md), [`java-yaml-gates`](examples/java-yaml-gates/README.md) |
+| know that a green test suite can fail | [`DSL_FIRST_QA_GUIDE.md`](dsl_first_methodology/DSL_FIRST_QA_GUIDE.md), §13 only | [`python-toml-gates`](examples/python-toml-gates/README.md), [`java-yaml-gates`](examples/java-yaml-gates/README.md), [`csharp-yaml-gates`](examples/csharp-yaml-gates/README.md) |
+| add a rule to an old project, and not break the build | [`DSL_FIRST_GATES_GUIDE.md`](dsl_first_methodology/DSL_FIRST_GATES_GUIDE.md) | [`python-toml-gates`](examples/python-toml-gates/README.md), [`java-yaml-gates`](examples/java-yaml-gates/README.md), [`csharp-yaml-gates`](examples/csharp-yaml-gates/README.md) |
+| stop defects in the joins between operations | [`KERNEL_DSL.md`](dsl_first_methodology/KERNEL_DSL.md), §3.8 | [`python-toml-gates`](examples/python-toml-gates/README.md), [`java-yaml-gates`](examples/java-yaml-gates/README.md), [`csharp-yaml-gates`](examples/csharp-yaml-gates/README.md) |
+| make visible what is promised and not built | [`KERNEL_DSL.md`](dsl_first_methodology/KERNEL_DSL.md), §3.7 | [`python-toml-gates`](examples/python-toml-gates/README.md), [`java-yaml-gates`](examples/java-yaml-gates/README.md), [`csharp-yaml-gates`](examples/csharp-yaml-gates/README.md) |
 | review AI progress with a visual architecture floorplan, LoC telemetry, and LLM red-flag checks | [`DSL_FIRST_CHECKPOINTS_GUIDE.md`](dsl_first_methodology/DSL_FIRST_CHECKPOINTS_GUIDE.md) | — |
 | apply all of it | all methodology files, as in [Getting started](#getting-started) | — |
 
@@ -160,10 +160,12 @@ dsl-first/
 └── examples/                       # runnable examples — from minimal to advanced
     ├── java-antlr-minimal/         # Java: the model is a text file; the code is generated from it
     ├── csharp-antlr-minimal/       # C# / .NET: the model is a text file; C# is generated via Roslyn
+    ├── csharp-roslyn-sourcegen/    # C# / .NET: in-compiler Roslyn IIncrementalGenerator + Windows/Unix OS guards
     ├── clojure-edn-minimal/        # Clojure: the model is plain data; nothing is generated
     ├── clojure-edn-contexts/       # Clojure advanced: multi-level interpreters, composition, status-gated wiring
     ├── python-toml-gates/          # Python: the model is TOML; ten declared gates, each proven able to fail
-    └── java-yaml-gates/            # Java: the same application and gates; the model is YAML, wired by reflection
+    ├── java-yaml-gates/            # Java: the same application and gates; the model is YAML, wired by reflection
+    └── csharp-yaml-gates/          # C# / .NET: the same application and gates; YAML + reflection + Roslyn AST gates
 ```
 
 ## Documentation Navigation
@@ -174,22 +176,24 @@ dsl-first/
 * [Behavior DSL Specification v1.0](dsl_first_methodology/BEHAVIOR_DSL.md) — The language for describing what an application **does**: its procedures, step by step, including which steps may run side by side and what happens when a step fails. It is a separate language because describing a process needs different building blocks than describing things and their states.
 * [Verification DSL Specification v1.0](dsl_first_methodology/VERIFICATION_DSL.md) — The language for describing what must **hold**: the checkable claims an application makes about itself, and the **living documentation** derived from them — prose that renders each claim with its current pass/fail verdict. It is a separate language because asserting on a result is foreign to describing things or procedures.
 * [Catalog DSL Specification v0.1 (proposal)](dsl_first_methodology/CATALOG_DSL.md) — *proposal on this branch*: the language for **declaration tables** — typed rows of named things (element catalogs, config keys, device matrices, suite manifests), plus `bind` selection rules and `format` name-grammars that generate renderer+parser pairs.
-* [Target Profile Specification v0.1](dsl_first_methodology/TARGET_DSL.md) — *on this branch*: the platform-binding specification that maps a platform-independent DSL model to concrete host languages (Java 21++, Python 3.12, TypeScript, JavaScript ESM), runners (`JUnit 5`, `pytest`, `@playwright/test`), drivers (`Playwright`, `Selenium`), compile-time tooling (JSpecify, Error Prone, NullAway, `tsc`, `mypy`), and GAKS `@concept` ontologies.
+* [Target Profile Specification v0.1](dsl_first_methodology/TARGET_DSL.md) — *on this branch*: the platform-binding specification that maps a platform-independent DSL model to concrete host languages (Java 21++, C# 13 / .NET 10, Python 3.12, TypeScript, JavaScript ESM), runners (`JUnit 5`, `NUnit 4`, `xUnit`, `pytest`, `@playwright/test`), drivers (`Playwright`, `Selenium`), compile-time tooling (JSpecify, Error Prone, NullAway, Roslyn analyzers, `tsc`, `mypy`), and GAKS `@concept` ontologies.
 * [Case study: qa-tafBase](in_depth_docs/case-study-qa-tafbase.md) — *on this branch*: the field report motivating the proposal — a 91.5k-line test framework where declaration tables were the largest modeling surface the stock trio didn't cover.
 * [DSL-First Methodology Guide](dsl_first_methodology/DSL_FIRST_METHODOLOGY_GUIDE.md) — The instructions the assistant follows from start to finish: checking your input, interviewing you when needed, writing the model, and producing the code, tests, and docs from it.
 * [DSL-First QA & Test Automation Guide](dsl_first_methodology/DSL_FIRST_QA_GUIDE.md) — How to apply the three DSL languages to QA work: extracting testable specifications from existing code, generating test suites (Gherkin, step definitions, data factories), and producing living documentation with live verdicts. Covers both grammar-hosted (Java) and data-hosted (Clojure) bindings.
-* [DSL-First Gates Guide](dsl_first_methodology/DSL_FIRST_GATES_GUIDE.md) — How the rules that hold a model and its code together are themselves declared, introduced without breaking the build (ratchets), and proven able to fail (planted failures). Also: declaring the joins between operations, declaring what is not built, and a vocabulary that the build enforces. Language-neutral, with Python and Java bindings, each with a runnable example.
+* [DSL-First Gates Guide](dsl_first_methodology/DSL_FIRST_GATES_GUIDE.md) — How the rules that hold a model and its code together are themselves declared, introduced without breaking the build (ratchets), and proven able to fail (planted failures). Also: declaring the joins between operations, declaring what is not built, and a vocabulary that the build enforces. Language-neutral, with Python, Java, and C# / .NET bindings, each with a runnable example.
 * [DSL-First Checkpoints & Architecture Floorplan Guide](dsl_first_methodology/DSL_FIRST_CHECKPOINTS_GUIDE.md) — Four concise review stops across Phases 0–6 where the assistant outputs a visual architecture floorplan (grouped by stratum, with plain-English *"what it does today"* labels), measured technical telemetry (tools, languages, LoC, and AST-driven vs. literal-string generator ratios), and a self-reflection card to catch subpar LLM shortcuts early.
 
 ### Examples (`examples/`) — from minimal to advanced, all runnable
 
 * [`java-antlr-minimal`](examples/java-antlr-minimal/README.md) — **Java**: the model is a small text file with its own syntax; a parser reads it and the Java code is generated from it. The generated code is committed, so you can read it without building anything.
 * [`csharp-antlr-minimal`](examples/csharp-antlr-minimal/README.md) — **C# / .NET**: the same text DSL parsed by ANTLR 4 on modern .NET, with C# code derived via Roslyn (`SyntaxFactory`). The generated `.cs` files are committed, so you can read them without building anything.
+* [`csharp-roslyn-sourcegen`](examples/csharp-roslyn-sourcegen/README.md) — **C# / .NET, compile-time Roslyn Source Generator**: `KernelDslIncrementalGenerator` (`IIncrementalGenerator`) reads `<AdditionalFiles Include="model/domain.dsl" />` inside `csc` during `dotnet build`, emits partial C# domain types via Roslyn `SyntaxFactory`, and demonstrates `[SupportedOSPlatform("windows")]` (`CA1416`) for Windows-first + Linux/macOS portability.
 * [`clojure-edn-minimal`](examples/clojure-edn-minimal/README.md) — **Clojure**: the model is plain structured data; the program checks it against a schema and runs it directly. Nothing is generated.
 * [`clojure-edn-contexts`](examples/clojure-edn-contexts/README.md) — **Clojure advanced**: multi-level interpretation, `requiring-resolve` dispatch, status-gated wiring, and composition/leasing. Demonstrates techniques extracted from a production codebase, with zero project-specific dependencies.
 
 * [`python-toml-gates`](examples/python-toml-gates/README.md) — **Python**: the model is TOML read with the standard library; an interpreter wires the application from it. Ten gates are declared as data, and a harness puts 14 defects back to prove that each gate fires. No dependency to install.
 * [`java-yaml-gates`](examples/java-yaml-gates/README.md) — **Java, data-hosted**: the same application, model and ten gates as the Python example. The model is YAML, an interpreter wires it by reflection, and `mvn verify` runs the gates and 15 planted failures. One run-time dependency (SnakeYAML).
+* [`csharp-yaml-gates`](examples/csharp-yaml-gates/README.md) — **C# / .NET, data-hosted**: the same application, model and ten gates in C# 13 / .NET 10. The model is YAML (YamlDotNet), an interpreter wires it by reflection, Roslyn `CSharpSyntaxTree.ParseText` checks the single registration site without compiling, and `dotnet test` runs the gates and 15 planted failures.
 
 ### In-Depth Docs (`in_depth_docs/`) — for those peeking into internals
 * [The Manifesto](in_depth_docs/manifesto.md) — Why this methodology exists: the problem of code, tests, and docs drifting apart, and the belief behind the fix.

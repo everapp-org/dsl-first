@@ -2,7 +2,7 @@
 
 A runnable data-hosted pipeline in Java, with **one run-time dependency** (SnakeYAML, to read the model). The model is YAML. An interpreter wires a small task application from the model by reflection. Ten **gates** hold the model and the hand-written code together, and a harness proves that each gate can fail.
 
-This is the Java twin of [`python-toml-gates`](../python-toml-gates/README.md), and the companion of the [Gates Guide](../../dsl_first_methodology/DSL_FIRST_GATES_GUIDE.md). The application, the model and the ten gates are the same. Only the carrier (YAML for TOML) and the host mechanisms differ.
+This is the Java twin of [`python-toml-gates`](../python-toml-gates/README.md) and [`csharp-yaml-gates`](../csharp-yaml-gates/README.md), and the companion of the [Gates Guide](../../dsl_first_methodology/DSL_FIRST_GATES_GUIDE.md). The application, the model and the ten gates are the same. Only the carrier (YAML for TOML) and the host mechanisms differ.
 
 The `status`, `reason`, `result` and `wirings` keys of the model are the data-hosted form of the [Kernel DSL v1.2](../../dsl_first_methodology/KERNEL_DSL.md) elements for status and wiring (§3.7, §3.8, and the table in §4.1).
 

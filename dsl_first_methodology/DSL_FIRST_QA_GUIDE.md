@@ -1770,7 +1770,7 @@ Make this test suite able to fail. Use only section 13 of DSL_FIRST_QA_GUIDE.md.
 
 ### 13.7 What is run, and what is not
 
-The gates of this section are run in this repository on a **model**: [`examples/python-toml-gates`](../examples/python-toml-gates/README.md) and [`examples/java-yaml-gates`](../examples/java-yaml-gates/README.md) implement the three kinds, the floor, the declared gates and the harness. This repository has no example that applies them to a Cucumber suite. The gates of §13.3 and the Gherkin of §13.5 are designs, not measured results. For the rules in full, with the reasons, refer to the [Gates Guide](DSL_FIRST_GATES_GUIDE.md). You do not need it to apply this section.
+The gates of this section are run in this repository on a **model**: [`examples/python-toml-gates`](../examples/python-toml-gates/README.md), [`examples/java-yaml-gates`](../examples/java-yaml-gates/README.md), and [`examples/csharp-yaml-gates`](../examples/csharp-yaml-gates/README.md) implement the three kinds, the floor, the declared gates and the harness. This repository has no example that applies them to a Cucumber suite. The gates of §13.3 and the Gherkin of §13.5 are designs, not measured results. For the rules in full, with the reasons, refer to the [Gates Guide](DSL_FIRST_GATES_GUIDE.md). You do not need it to apply this section.
 
 ---
 
