@@ -1651,18 +1651,22 @@ jcrew/
 
 The last three items are the [Gates Guide](DSL_FIRST_GATES_GUIDE.md) checklist in brief.
 
-### 12.2 Technology Options
+### 12.2 Technology Options & Target Profiles
 
-| Language | Carrier + validation | Derivation |
-|----------|----------------------|------------|
-| Java | text DSL · ANTLR 4, JavaCC — or YAML/JSON data · Jackson, records | JavaPoet, Roaster — or interpretation via reflection |
-| Kotlin | text DSL · ANTLR 4 | KotlinPoet |
-| TypeScript | text DSL · PEG.js, Chevrotain — or typed object literals · Zod | ts-morph, TS AST |
-| Python | text DSL · ANTLR 4, Lark — or TOML/JSON data · `tomllib`, dataclasses, pydantic | Jinja2, `ast` — or interpretation via `importlib` |
-| Go | text DSL · ANTLR 4, Participle | jennifer, text/template |
-| Rust | text DSL · pest, nom | `quote`, proc-macros |
-| C# / .NET | text DSL · ANTLR 4 (`Antlr4BuildTasks`), Parlot | Roslyn (`SyntaxFactory`, Source Generators), T4 |
-| **Clojure / Lisp** | **EDN data · malli, clojure.spec (no parser)** | **interpretation, or macros** |
+See [`TARGET_DSL.md` §1.1 & §5](TARGET_DSL.md) for the complete Target Profile definitions and Rosetta Stone concept mappings:
+
+| Language | Status & Target Profile (`TARGET_DSL.md`) | Carrier + validation | Derivation & Gates | Runnable Examples in `examples/` |
+|----------|-------------------------------------------|----------------------|--------------------|----------------------------------|
+| **Java 21++ (17+)** | `java_21pp` (§5.2) | text DSL · ANTLR 4 — or YAML/JSON data · SnakeYAML, Jackson | JavaPoet — or reflection + `JavacTask` AST gates + JSpecify/NullAway | [`java-antlr-minimal`](../examples/java-antlr-minimal/README.md), [`java-yaml-gates`](../examples/java-yaml-gates/README.md) |
+| **C# 13 / .NET 10** | `csharp_13_core`, `csharp_13_qa`, `csharp_13_win_compiler` (§5.3) | text DSL · ANTLR 4 (`Antlr4BuildTasks`), Roslyn `AdditionalFiles` — or YAML/JSON data · `YamlDotNet`, `System.Text.Json` | Roslyn `SyntaxFactory`, `IIncrementalGenerator` (`CA1416`) — or reflection + Roslyn `CSharpSyntaxTree.ParseText` gates | [`csharp-antlr-minimal`](../examples/csharp-antlr-minimal/README.md), [`csharp-roslyn-sourcegen`](../examples/csharp-roslyn-sourcegen/README.md), [`csharp-yaml-gates`](../examples/csharp-yaml-gates/README.md) |
+| **Python 3.12+** | `python_312` (§5.1) | text DSL · Lark, ANTLR 4 — or TOML/JSON data · `tomllib`, dataclasses | `ast` / template emitter — or `importlib` + `ast.walk` gates + `mypy --strict` | [`python-toml-gates`](../examples/python-toml-gates/README.md), [`tools/check_all_grammars.py`](../tools/check_all_grammars.py) |
+| **Clojure / Lisp** | *(Data-hosted EDN)* | **EDN data · malli, clojure.spec (no parser)** | **interpretation, or macros** | [`clojure-edn-minimal`](../examples/clojure-edn-minimal/README.md), [`clojure-edn-contexts`](../examples/clojure-edn-contexts/README.md) |
+| **Rust 1.96+** | `rust_196` (§5.6) | text DSL · pest, nom — or YAML/JSON data · `serde`, `schemars` | Rust emitter, `quote` / proc-macros + `cargo test` + `clippy -D warnings` | Specified in [`TARGET_DSL.md` §5.6](TARGET_DSL.md) |
+| **TypeScript 5.6+** | `ts_pwtest` (§5.4) | text DSL · PEG.js, Chevrotain — or typed literals · Zod | Emitter / `ts-morph` + `tsc --strict` + `@playwright/test` | Specified in [`TARGET_DSL.md` §5.4](TARGET_DSL.md) |
+| **JavaScript ESM** | `js_esm_pwtest` (§5.5) | text DSL or JSON/YAML data | Emitter → frozen ESM objects + JSDoc `@ts-check` + `@playwright/test` | Specified in [`TARGET_DSL.md` §5.5](TARGET_DSL.md) |
+| **Go** | *Planned / Contributor Target* | text DSL · ANTLR 4, Participle — or YAML/JSON | `jennifer`, `text/template` | Open for contribution |
+| **Kotlin** | *Planned / Contributor Target* | text DSL · ANTLR 4 — or YAML/JSON | `KotlinPoet` | Open for contribution |
+| **Any other language (*Bring Your Own*)** | `target <custom_id>` ([`TARGET_DSL.md` §5.7](TARGET_DSL.md)) | text DSL parsed by **Python (`Lark`) / Java / C#** — or native YAML/TOML/JSON reader | Cross-language emitter (Python/Java/C# emitting target code) or native data-hosted interpreter + Python gates | See [`TARGET_DSL.md` §5.7](TARGET_DSL.md) |
 
 ### 12.3 Common Patterns Summary
 

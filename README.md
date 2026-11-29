@@ -21,6 +21,7 @@ The same model also drives **test automation and QA**: the state machine yields 
 - [Who is this for?](#who-is-this-for)
 - [The problem it solves](#the-problem-it-solves)
 - [How it works](#how-it-works)
+- [Supported target languages & profiles](#supported-target-languages--profiles)
 - [Getting started](#getting-started)
 - [Pick one use case](#pick-one-use-case)
 - [Project structure](#project-structure)
@@ -81,6 +82,24 @@ The rest is written as ordinary code that plugs into that backbone:
 * **The genuinely clever parts** — pricing logic, matching, optimization. Algorithms are written, not modeled.
 
 The boundary between the two moves in one direction: when a hand-written pattern repeats often enough, it gets promoted into the model. The generated share grows as the project matures.
+
+## Supported Target Languages & Profiles
+
+The DSL-First modeling languages (`KERNEL_DSL`, `BEHAVIOR_DSL`, `VERIFICATION_DSL`, `CATALOG_DSL`) define a **100% language-neutral model**. A **Target Profile** ([`TARGET_DSL.md`](dsl_first_methodology/TARGET_DSL.md)) then binds that model to your target language, test runner, and static-analysis gates.
+
+| Target Language | Status in Repo | Target Profile(s) in [`TARGET_DSL.md`](dsl_first_methodology/TARGET_DSL.md) | Binding(s) & Toolchain | Runnable Example(s) in [`examples/`](examples/) |
+|---|---|---|---|---|
+| **Java 21++ (17+)** | Target Profile + Runnable Examples | `java_21pp` | Grammar-hosted (`ANTLR 4` + `JavaPoet`) · Data-hosted (`SnakeYAML` + reflection + `JavacTask` AST gates) | [`java-antlr-minimal`](examples/java-antlr-minimal/README.md), [`java-yaml-gates`](examples/java-yaml-gates/README.md) |
+| **C# 13 / .NET 10** | Target Profiles (3 variants) + Runnable Examples | `csharp_13_core`, `csharp_13_qa`, `csharp_13_win_compiler` | Grammar-hosted (`ANTLR 4` + Roslyn `SyntaxFactory`) · In-compiler (`IIncrementalGenerator` + `CA1416` OS guards) · Data-hosted (`YamlDotNet` + reflection + Roslyn AST gates) | [`csharp-antlr-minimal`](examples/csharp-antlr-minimal/README.md), [`csharp-roslyn-sourcegen`](examples/csharp-roslyn-sourcegen/README.md), [`csharp-yaml-gates`](examples/csharp-yaml-gates/README.md) |
+| **Python 3.12+** | Target Profile + Runnable Example | `python_312` | Data-hosted (`tomllib` + `importlib` + `ast` gates) · Cross-language `Lark` EBNF checker | [`python-toml-gates`](examples/python-toml-gates/README.md), [`tools/check_all_grammars.py`](tools/check_all_grammars.py) |
+| **Clojure** | Runnable Examples | *(Data-hosted EDN)* | Data-hosted (`EDN` + `malli` schema + multi-level runtime interpreters) | [`clojure-edn-minimal`](examples/clojure-edn-minimal/README.md), [`clojure-edn-contexts`](examples/clojure-edn-contexts/README.md) |
+| **Rust 1.96+** | Target Profile + Rosetta Stone | `rust_196` | `serde` / `schemars` / proc-macros + `cargo test` + `clippy -D warnings` | Specified in [`TARGET_DSL.md` §5.6](dsl_first_methodology/TARGET_DSL.md) |
+| **TypeScript 5.6+** | Target Profile + Rosetta Stone | `ts_pwtest` | `tsc --strict` + `@playwright/test` (`test.extend<T>()`) | Specified in [`TARGET_DSL.md` §5.4](dsl_first_methodology/TARGET_DSL.md) |
+| **JavaScript ESM** | Target Profile + Rosetta Stone | `js_esm_pwtest` | Node 22+ ESM + JSDoc `@ts-check` + `@playwright/test` | Specified in [`TARGET_DSL.md` §5.5](dsl_first_methodology/TARGET_DSL.md) |
+| **Go / Kotlin** | *Planned / Contributor Target* | — | Go (`ANTLR 4` / `Participle` + `jennifer`) · Kotlin (`ANTLR 4` + `KotlinPoet`) | Listed in [`Methodology Guide` §12.2](dsl_first_methodology/DSL_FIRST_METHODOLOGY_GUIDE.md#122-technology-options) & [Contributing](#contributing) |
+| **Any other language (*Bring Your Own Target*)** | **Supported via Custom Profile** | `target <your_lang> { ... }` ([`TARGET_DSL.md` §5.7](dsl_first_methodology/TARGET_DSL.md)) | **Path A:** Cross-language **Python (`Lark`) / Java / C# emitter** generating target source · **Path B:** Native YAML/JSON/TOML **data-hosted interpreter** · **Path C:** Native **AST code builder** | See [`TARGET_DSL.md` §5.7](dsl_first_methodology/TARGET_DSL.md) |
+
+> **Target any language — even one not listed above.** Because the domain models (`*.dsl`, `*.yaml`, `*.toml`, `*.edn`) contain zero host-language syntax, you can apply DSL-First to **C++, Swift, Dart, PHP, Ruby, Elixir, Scala, or Zig** immediately: either use a **Python (`Lark`) emitter** (or Java/C# generator) to parse the `.dsl` files and emit target code, or read a YAML/JSON/TOML model with your language's standard reader and run the cross-language gates in Python. See [`TARGET_DSL.md` §5.7 — Bring Your Own Target Language](dsl_first_methodology/TARGET_DSL.md).
 
 ## Getting Started
 

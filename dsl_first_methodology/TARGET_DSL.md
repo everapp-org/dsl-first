@@ -82,6 +82,22 @@ Separating the **Domain Model (PIM)** from the **Target Profile (Platform Bindin
 2. **Ontological traceability (`@concept`).** Every construct the emitter writes is chosen by mapping an abstract **Tier 1 Archetype** (`CONCEPT-prog-v1-*` or `CONCEPT-qa-v1-*`) to the Target Profile's **Tier 2 Realization** (`CONCEPT-rust-v1-*`, `CONCEPT-java-v1-*`, `CONCEPT-csharp-v1-*`, `CONCEPT-python-v1-*`, `CONCEPT-ts-v1-*`, `CONCEPT-js-v1-*`, `CONCEPT-playwright-v1-*`, `CONCEPT-selenium-v1-*`). When paired with GAKS, the emitter stamps `# @concept <ID>` or `// @concept <ID>` into the generated code so a checker (`gaks_check.py --code`) verifies every link and learners can read the concept pages side by side.
 3. **Governed evolution.** New language features (e.g., from a conference presentation like *"Java++"*, or a new Rust, .NET/C#, JDK, Python, or TypeScript release) do not sneak into half the codebase by accident; they enter through a reviewable Target Profile update.
 
+### 1.1 Supported Target Languages & Profiles at a Glance
+
+The table below lists all target languages covered in this repository, their canonical Target Profile identifiers, and how to target **any unlisted language**:
+
+| Target Language | Status in Repo | Profile ID(s) (§5) | Tier 2 Concept Prefix (§4) | Primary Derivation & Gate Toolchain | Runnable Example(s) in `examples/` |
+|---|---|---|---|---|---|
+| **Python 3.12+** | Profile + Runnable Example | `python_312` (§5.1) | `CONCEPT-python-v1-*`, `CONCEPT-pytest-v1-*` | `tomllib` + `importlib` interpreter, or Python AST emitter + `pytest` + `mypy --strict` | [`python-toml-gates`](../examples/python-toml-gates/README.md) |
+| **Java 21++ (17+)** | Profile + Runnable Examples | `java_21pp` (§5.2) | `CONCEPT-java-v1-*`, `CONCEPT-junit-v1-*` | `ANTLR 4` + `JavaPoet`, or `SnakeYAML` + reflection + `JavacTask` AST gates + JSpecify/NullAway | [`java-antlr-minimal`](../examples/java-antlr-minimal/README.md), [`java-yaml-gates`](../examples/java-yaml-gates/README.md) |
+| **C# 13 / .NET 10** | 3 Profiles + 3 Runnable Examples | `csharp_13_core`, `csharp_13_qa`, `csharp_13_win_compiler` (§5.3) | `CONCEPT-csharp-v1-*`, `CONCEPT-nunit-v1-*`, `CONCEPT-xunit-v1-*` | `ANTLR 4` + Roslyn `SyntaxFactory`, in-compiler `IIncrementalGenerator` (`CA1416`), or `YamlDotNet` + reflection + Roslyn AST gates | [`csharp-antlr-minimal`](../examples/csharp-antlr-minimal/README.md), [`csharp-roslyn-sourcegen`](../examples/csharp-roslyn-sourcegen/README.md), [`csharp-yaml-gates`](../examples/csharp-yaml-gates/README.md) |
+| **TypeScript 5.6+** | Profile + Rosetta Stone | `ts_pwtest` (§5.4) | `CONCEPT-ts-v1-*`, `CONCEPT-pwtest-v1-*` | Emitter → strict TS (`readonly`, discriminated unions, `never`) + `@playwright/test` | §5.4 |
+| **JavaScript ESM** | Profile + Rosetta Stone | `js_esm_pwtest` (§5.5) | `CONCEPT-js-v1-*`, `CONCEPT-pwtest-v1-*` | Emitter → Node 22+ ESM (`Object.freeze`) + JSDoc `@ts-check` + `@playwright/test` | §5.5 |
+| **Rust 1.96+** | Profile + Rosetta Stone | `rust_196` (§5.6) | `CONCEPT-rust-v1-*` | Rust emitter / proc-macros + `serde`/`schemars` + `cargo test` + `clippy -D warnings` | §5.6 |
+| **Clojure** | Runnable Examples | *(Data-hosted EDN)* | — | `EDN` + `malli` schema + runtime interpreters / compile-time macros | [`clojure-edn-minimal`](../examples/clojure-edn-minimal/README.md), [`clojure-edn-contexts`](../examples/clojure-edn-contexts/README.md) |
+| **Go / Kotlin** | *Planned / Contributor Target* | — | — | Go (`ANTLR 4`/`Participle` + `jennifer`) · Kotlin (`ANTLR 4` + `KotlinPoet`) | [Methodology Guide §12.2](DSL_FIRST_METHODOLOGY_GUIDE.md#122-technology-options) |
+| **Any other language (*Bring Your Own Target*)** | **Custom Target Profile (§5.7)** | `target <custom_id> { ... }` (§5.7) | `CONCEPT-<lang>-v1-*` | Cross-language **Python (`Lark`) / Java / C# emitter**, native **data-hosted reader**, or native **AST builder** | §5.7 |
+
 ---
 
 ## 2. Metamodel (M2): Core Concepts
@@ -318,6 +334,19 @@ target rust_196 {
     }
 }
 ```
+
+### 5.7 Bring Your Own Target Language (`custom` — Python/Cross-Language Emitter or Native Data-Hosted)
+
+DSL-First is **never restricted to the languages pre-cataloged in §5.1–§5.6**. Because the Kernel, Behavior, Verification, and Catalog DSLs contain zero host-language syntax, any programming language (C++, Swift, Dart, PHP, Ruby, Elixir, Scala, Zig, Kotlin, Go, etc.) can be added by declaring a `target <id> { ... }` block and choosing one of **three implementation paths** (in order of least effort):
+
+1. **Path A — Cross-Language Emitter (Python `Lark` / Java / C# generator → Target Source):**
+   - **Zero parser work in the target language.** Reuse Python + `lark` (just like [`tools/check_all_grammars.py`](../tools/check_all_grammars.py) parses the exact EBNF blocks from the `.md` specifications) or an existing C#/Java generator to parse your `.dsl` models into a semantic model and emit source files, tests, and docs in your target language.
+2. **Path B — Data-Hosted Model + Cross-Language Gates:**
+   - Carry the model in YAML, TOML, or JSON (like [`java-yaml-gates`](../examples/java-yaml-gates/README.md) and [`csharp-yaml-gates`](../examples/csharp-yaml-gates/README.md)). Read it at startup with your target language's standard YAML/TOML/JSON library, wire handlers by name/table, and run the 10 gates + planted-failure harness in a 200-line Python script ([Gates Guide §13](DSL_FIRST_GATES_GUIDE.md#13-bindings-python-java-c-and-others): *"The gates can be in a different language from the application"*).
+3. **Path C — Native Grammar-Hosted Toolchain:**
+   - Generate a native lexer/parser using ANTLR 4 (which supports C++, Go, Swift, PHP, Dart, Java, C#, Python, TypeScript) or a native parser combinator, and emit code using your target language's AST/code-builder library (e.g., `jennifer` for Go, `KotlinPoet` for Kotlin, Clang AST / templates for C++).
+
+When onboarding a new language, map the 10 Tier 1 Programming Archetypes (`CONCEPT-prog-v1-001..010` in §4.1) to your target language's idiomatic constructs inside `constructs { realize ... with ... }`.
 
 ---
 

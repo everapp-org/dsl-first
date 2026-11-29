@@ -31,7 +31,7 @@ Do not load all files at once. Read [DSL_FIRST_CHECKPOINTS_GUIDE.md](./DSL_FIRST
 | **Step-by-step procedures, workflows, parallel steps, error/timeout handling, `when` conditions** | [BEHAVIOR_DSL.md](./BEHAVIOR_DSL.md) |
 | **Checkable claims (`given / when / expect`) and living documentation with PASS/FAIL verdicts** | [VERIFICATION_DSL.md](./VERIFICATION_DSL.md) |
 | **Declaration tables (locators, config keys, device matrices, suite manifests), `bind` rules, `format` grammars** | [CATALOG_DSL.md](./CATALOG_DSL.md) |
-| **Target language profiles (Java 21++, Python 3.12, TS, JS, C#), runners, drivers, static tooling, `@concept` tags** | [TARGET_DSL.md](./TARGET_DSL.md) |
+| **Target language profiles (Java 21++, C# 13 / .NET 10, Python 3.12, Rust 1.96, TS, JS, Clojure, or custom Bring-Your-Own target), runners, drivers, static tooling, `@concept` tags** | [TARGET_DSL.md](./TARGET_DSL.md) |
 | **Test automation, extracting models from legacy code, Gherkin/BDD generation, test matrices, ISTQB/QA concepts** | [DSL_FIRST_QA_GUIDE.md](./DSL_FIRST_QA_GUIDE.md) |
 | **Build gates, two-sided ratchets, baseline files, planted failures, population floors, vocabulary gates** | [DSL_FIRST_GATES_GUIDE.md](./DSL_FIRST_GATES_GUIDE.md) |
 
