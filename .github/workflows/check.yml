@@ -19,9 +19,10 @@ jobs:
           python-version: "3.12"
       - run: pip install lark==1.3.1
       - run: python3 tools/check_kernel_grammar.py
+      - run: python3 tools/check_all_grammars.py
 
   csharp-examples:
-    # Both C# / .NET examples must build, verify their generated artifacts, and pass all gates/planted failures.
+    # All C# / .NET examples must build, verify their generated artifacts, and pass all gates/planted failures.
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -43,5 +44,4 @@ jobs:
       - name: Verify csharp-roslyn-sourcegen
         working-directory: examples/csharp-roslyn-sourcegen
         run: dotnet test
-
 
