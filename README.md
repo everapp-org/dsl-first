@@ -184,14 +184,15 @@ dsl-first/
     ├── clojure-edn-contexts/       # Clojure advanced: multi-level interpreters, composition, status-gated wiring
     ├── python-toml-gates/          # Python: the model is TOML; ten declared gates, each proven able to fail
     ├── java-yaml-gates/            # Java: the same application and gates; the model is YAML, wired by reflection
-    └── csharp-yaml-gates/          # C# / .NET: the same application and gates; YAML + reflection + Roslyn AST gates
+    ├── csharp-yaml-gates/          # C# / .NET: the same application and gates; YAML + reflection + Roslyn AST gates
+    └── kernel-dsl-v1.3/            # Kernel DSL v1.3 model files (no generator); the grammar check reads them
 ```
 
 ## Documentation Navigation
 
 ### The Methodology (`dsl_first_methodology/`)
 * [DSL-First Skill (`SKILL.md`)](dsl_first_methodology/SKILL.md) — The agent skill entry point: teaches your AI coding assistant when to interview you, how to separate product from specimen/transport strata, which DSL specification to load on demand, and how to report at the four visual floorplan checkpoints.
-* [Kernel DSL Specification v1.2](dsl_first_methodology/KERNEL_DSL.md) — The language for describing what an application **manages**: the things it keeps track of, the states each can be in, and which state changes are allowed. Since v1.2 also: what each operation receives and returns, what is declared and not built yet, and the joins between operations.
+* [Kernel DSL Specification v1.3](dsl_first_methodology/KERNEL_DSL.md) — The language for describing what an application **manages**: the things it keeps track of, the states each can be in, and which state changes are allowed. Since v1.2 also: what each operation receives and returns, what is declared and not built yet, and the joins between operations. Since v1.3 also: the initial and final states, the value of each state, the field that holds the state, and a wildcard source `*`.
 * [Behavior DSL Specification v1.0](dsl_first_methodology/BEHAVIOR_DSL.md) — The language for describing what an application **does**: its procedures, step by step, including which steps may run side by side and what happens when a step fails. It is a separate language because describing a process needs different building blocks than describing things and their states.
 * [Verification DSL Specification v1.0](dsl_first_methodology/VERIFICATION_DSL.md) — The language for describing what must **hold**: the checkable claims an application makes about itself, and the **living documentation** derived from them — prose that renders each claim with its current pass/fail verdict. It is a separate language because asserting on a result is foreign to describing things or procedures.
 * [Catalog DSL Specification v0.1 (proposal)](dsl_first_methodology/CATALOG_DSL.md) — *proposal on this branch*: the language for **declaration tables** — typed rows of named things (element catalogs, config keys, device matrices, suite manifests), plus `bind` selection rules and `format` name-grammars that generate renderer+parser pairs.

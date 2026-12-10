@@ -1,4 +1,4 @@
-// device.dsl - Kernel DSL v1.3 proposal example (device domain).
+// device.dsl - Kernel DSL v1.3 example (device domain).
 // A state with no value (`none`), wire values with a hyphen, and a wildcard
 // source with one explicit row that replaces a row of the wildcard.
 

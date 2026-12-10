@@ -4,7 +4,7 @@
 > **License**: Apache 2.0 — see [LICENSE](../LICENSE)
 
 **Version:** 0.1  
-**Companions:** [Kernel DSL v1.2](KERNEL_DSL.md) · [Behavior DSL v1.0](BEHAVIOR_DSL.md) · [Verification DSL v1.0](VERIFICATION_DSL.md) · [Catalog DSL v0.1](CATALOG_DSL.md) · [Gates Guide](DSL_FIRST_GATES_GUIDE.md)  
+**Companions:** [Kernel DSL v1.3](KERNEL_DSL.md) · [Behavior DSL v1.0](BEHAVIOR_DSL.md) · [Verification DSL v1.0](VERIFICATION_DSL.md) · [Catalog DSL v0.1](CATALOG_DSL.md) · [Gates Guide](DSL_FIRST_GATES_GUIDE.md)  
 **Purpose:** The Kernel, Behavior, Verification, and Catalog DSLs define a **Platform-Independent Model (PIM)** — what the domain manages, what procedures it runs, what claims must hold, and what declaration tables exist. When a generator or emitter translates that PIM into executable host code (Rust, Java, C# / .NET, Python, TypeScript, JavaScript, Clojure), it requires a **Target Profile (Platform Binding)**: an explicit declaration of the target language version, runner, driver, compile-time tooling, complexity budgets, and the mapping from abstract programming/QA archetypes to concrete target-language constructs.
 
 ---

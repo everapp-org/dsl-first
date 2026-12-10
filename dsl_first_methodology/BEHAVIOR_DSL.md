@@ -4,7 +4,7 @@
 > **License**: Apache 2.0 — see [LICENSE](../LICENSE)
 
 **Version:** 1.0  
-**Companion:** [Kernel DSL Specification v1.2](KERNEL_DSL.md)  
+**Companion:** [Kernel DSL Specification v1.3](KERNEL_DSL.md)  
 **Purpose:** This document defines the **Behavior DSL** — a language an AI coding assistant uses to write a **model** of a procedure: which steps the application performs, in what order, which steps may run side by side, and what to do when a step fails. Each step calls one of a fixed set of operations the host application provides; from the model, executable code is derived.
 
 ## TL;DR — this file can be used alone

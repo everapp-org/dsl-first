@@ -1,14 +1,14 @@
-# Kernel DSL Specification (v1.2)
+# Kernel DSL Specification (v1.3)
 
 > **Origin**: Part of the [DSL-First Methodology](https://github.com/everapp-org/dsl-first) open-source project.  
 > **License**: Apache 2.0 — see [LICENSE](../LICENSE)
 
-**Version:** 1.2
+**Version:** 1.3
 **Purpose:** This document defines the **Kernel DSL** — a language an AI coding assistant uses to write a **model** of an application: the things the application manages, the states each thing can be in, which state changes are allowed, the operations the application offers, and the structural rules its codebase must respect. One language, reusable across projects and host languages.
 
 ## TL;DR — this file can be used alone
 
-**What it gives you.** One small language to write down what an application manages: the things, their fields, their states, the allowed state changes, the operations it offers, what joins one operation to another, and what is declared and not built yet.
+**What it gives you.** One small language to write down what an application manages: the things, their fields, their states (with the start, the end and the value of each state), the allowed state changes, the operations it offers, what joins one operation to another, and what is declared and not built yet.
 
 **Prerequisites: none.** You do not need the other methodology files to write or to read a Kernel model. Every term this file uses is defined in this file.
 
@@ -30,8 +30,11 @@ domain Tasks {
             fields {
                 id: Int
                 title: String
+                state: TaskState
             }
-            states { Open, Done }
+            states in state { Open = "open", Done = "done" }
+            initial Open
+            final Done
             transitions {
                 Open -> Done on complete emits TaskCompleted
             }
@@ -50,6 +53,8 @@ domain Tasks {
 }
 ```
 
+**What is new in v1.3**: the state machine. A model can declare its initial state and its final states, a value for each state, and the field that holds the state (§3.3, §3.4). The source `*` means "each state that is not final". A condition that is one name is a named predicate (§3.4). Two corrections of the grammar: a condition stops before `//`, `else`, `emits` and `do`, and an invariant is one line (§4). Every v1.2 model is a valid v1.3 model. Two rare forms change their meaning (§7.2).
+
 **What is new in v1.2**: typed parameters and a declared result on an operation (§3.5), a status on an operation (§3.7), and the `wiring` element (§3.8). Every v1.1 model is a valid v1.2 model.
 
 ## 1. Overview
@@ -65,7 +70,7 @@ It is designed to be:
 
 ### What it models (multi-view)
 - **Structure view:** domain, level, model, fields
-- **Behavior view:** states, transitions, invariants (well-formedness rules)
+- **Behavior view:** states (with the initial state, the final states and the value of each state), transitions, invariants (well-formedness rules)
 - **Reactivity view:** emitted events and semantic actions
 - **Service view:** service/operation declarations, what each operation receives and returns, and its status (built, or declared and not built)
 - **Wiring view:** the joins between operations — a value that one operation returns and another receives
@@ -129,8 +134,22 @@ model Note {
 }
 ```
 
+*Since v1.3.* `states in FIELD` names the field that holds the state. The type of that field, with no `?` and no `Optional<...>`, is the name of the state type. When a model has no `in FIELD`, the generator decides which field holds the state, as in v1.2.
+
+```kotlin
+model Note {
+    fields {
+        id: NoteId
+        state: NoteState
+    }
+    states in state { Draft, Published }
+}
+```
+
 ### 3.4 State Machine (Transitions)
 - **states** define the lifecycle values
+- **initial** names the state of a new instance (*since v1.3*)
+- **final** names the states that have no exit (*since v1.3*)
 - **transitions** define allowed state changes and triggers
 
 A transition may include:
@@ -151,6 +170,116 @@ transitions {
         if amount <= 0
         emits PaymentFailed
         do logError
+}
+```
+
+#### Initial and final states
+*Since v1.3.*
+
+`initial NAME` names the initial state. When a model has `states` and no `initial`, the initial state is the first state of `states`. `final NAME, NAME` names the final states. No transition has a final state as its source.
+
+```kotlin
+model Invoice {
+    fields {
+        id: InvoiceId
+        state: InvoiceState
+    }
+    states { Sent, Paid, Void }
+    initial Sent
+    final Paid, Void
+    transitions {
+        Sent -> Paid on pay
+        Sent -> Void on cancel
+    }
+}
+```
+
+`initial` and `final` are separate model elements, not prefixes in the list of states. In `states`, the comma between names is optional. Thus `states { initial Draft }` is two states, `initial` and `Draft`, as in v1.2.
+
+#### The value of a state
+*Since v1.3.*
+
+A state has a name in the model and a value in data: in a file, in a database column, in a message. The two are often different. After the name of a state, `= "text"` gives the value. `= none` means "the field has no value". With no value, the generator decides the value, as in v1.2.
+
+```kotlin
+model Door {
+    fields {
+        id: DoorId
+        lock_status: LockStatus?
+    }
+    states in lock_status {
+        Unknown = none
+        Locked = "locked"
+        ForcedOpen = "forced-open"
+    }
+    initial Unknown
+    transitions {
+        Unknown -> Locked on report
+        Locked -> ForcedOpen on sensorOpen
+    }
+}
+```
+
+The value can have a hyphen. The name cannot: a state name becomes an identifier in each host language (an enum member, a type, a constant), and most host languages refuse a hyphen in an identifier.
+
+`none` is different from the empty string `""`. `none` is the absent value of the host (`null`, `None`, an empty optional). `""` is a string with no characters. A model can use both, for two different states.
+
+#### The wildcard source
+*Since v1.3.*
+
+The source `*` means "each state that is not final". Use it for an operation that each state accepts: a manual override, a reset, a cancel.
+
+```kotlin
+model Ticket {
+    states { New, Assigned, Resolved, Closed }
+    initial New
+    final Closed
+    transitions {
+        New -> Assigned on assign
+        Assigned -> Resolved on resolve
+        * -> Closed on close
+            emits TicketClosed
+        // This row replaces the row `Resolved -> Closed on close` of the wildcard.
+        Resolved -> Closed on close
+            if reporter_agrees
+            emits TicketClosed
+    }
+}
+```
+
+- A transition with the source `*` gives one transition for each state that is not final. The target and the clauses (`if`, `else`, `emits`, `do`) are the same in each.
+- A transition with a named source replaces the transition of a wildcard that has the same source, target and trigger.
+- A tool expands each `*` before it applies the rules of §6 and before it generates code.
+
+There is no wildcard target. `A -> * on x` is not valid.
+
+#### What a condition, an action and `else` mean
+*Since v1.3.*
+
+- A condition that is one `NAME` (for example `if payment_covers_total`) is a **named predicate**. The host evaluates it. A generator generates one predicate hook for each name.
+- A condition that is not one `NAME` (for example `if amount > 0`) is free text, as in v1.2. The generator decides its meaning.
+- A `do` name is an **action** that the host performs after the change of state.
+- `else NAME` gives a second transition. It has the same source and trigger, and the target `NAME`. Its condition is the negation of the condition of the first transition.
+
+A condition stops at the end of the line, before `//`, and before the words `else`, `emits` and `do`. Thus a comment after a condition is a comment, and all the clauses of a transition can be on one line:
+
+```kotlin
+transitions {
+    Sent -> Paid on pay(amount) if amount > 0 // the host checks this
+    Paid -> Sent on refund if refund_allowed else Paid emits Refunded
+}
+```
+
+An `invariants` block has one invariant on each line. A line that starts with `//` is a comment, not an invariant. Text after `//` on a line is a comment.
+
+```kotlin
+model Account {
+    states { Open, Closed }
+    invariants {
+        // A comment is not an invariant.
+        balance >= 0
+        An account that is Closed has a balance of 0.   // a comment after an invariant
+    }
 }
 ```
 
@@ -240,7 +369,7 @@ domain Notes {
 - `from` names `Service.operation.field`: a field of what the operation **returns**.
 - `to` names `Service.operation.parameter`: a parameter that the other operation **receives**.
 - A wiring is declared in the domain, not in a level, because an edge can cross levels.
-- A wiring between two domains is not in v1.2.
+- A wiring between two domains is not in v1.3.
 
 Declare a wiring where a person or a program really carries the value across: a row of a list that becomes the argument of a command, the result of one step that becomes the input of the next. Do not declare every pair of operations that have a field of the same name.
 
@@ -262,29 +391,38 @@ level           = "level" NAME "{" level_body+ "}"
 level_body      = (model | service)+
 
 model           = "model" NAME "{" model_body+ "}"
-model_body      = (description | fields | states | transitions | invariants)+
+model_body      = (description | fields | states | initial | final | transitions | invariants)+
 
 fields          = "fields" "{" field+ "}"
 field           = NAME ":" TYPE
 
 TYPE            = /[A-Za-z0-9_<>,.\[\]? ]+/
 
-states          = "states" "{" NAME ([","] NAME)* "}"
+states          = "states" [ "in" NAME ] "{" state_decl ([","] state_decl)* "}"
+state_decl      = NAME [ "=" state_value ]
+state_value     = STRING | NONE
+NONE            = "none"
+
+initial         = "initial" NAME
+final           = "final" name_list
+
 transitions     = "transitions" "{" transition+ "}"
-transition      = NAME "->" NAME "on" NAME ("(" param_list? ")")?
+transition      = source "->" NAME "on" NAME ("(" param_list? ")")?
                   [ "if" condition_expr ]
                   [ "else" NAME ]
                   [ "emits" name_list ]
                   [ "do" name_list ]
+source          = NAME | ANY_STATE
+ANY_STATE       = "*"
 
 param_list      = NAME ("," NAME)*
 
 name_list       = NAME ("," NAME)*
 
-condition_expr  = /[^{}\n]+/
+condition_expr  = /(?:(?!\/\/|\b(?:else|emits|do)\b)[^{}\n])+/
 
 invariants      = "invariants" "{" invariant+ "}"
-invariant       = /[^}]+/
+invariant       = /(?!\/\/)[^}\s](?:(?!\/\/)[^}\n])*/
 
 service         = "service" NAME "{" service_body+ "}"
 service_body    = (description | operation)+
@@ -317,7 +455,9 @@ COMMENT         : "//" /[^\n]*/
 %ignore COMMENT
 ```
 
-*Notes: `TYPE` and `condition_expr` are intentionally permissive and domain-agnostic. You decide how to interpret types and conditions in your generators. Both `TYPE` and `PARAM_TYPE` accept an optional `?` suffix shorthand (e.g., `TaskId?` alongside `Optional<TaskId>`). `PARAM_TYPE` (v1.2) is narrower than `TYPE`: it has no space and no comma, because a comma separates parameters. Single-line `//` comments are ignored, matching the other specifications in the DSL-First family. The words `returns`, `many`, `status`, `reason`, `wiring`, `from` and `to` are keywords in the positions the grammar gives them.*
+*Notes: `TYPE` and `condition_expr` are intentionally permissive and domain-agnostic. You decide how to interpret types and conditions in your generators. One exception since v1.3: a condition that is one `NAME` is a named predicate (§3.4). Both `TYPE` and `PARAM_TYPE` accept an optional `?` suffix shorthand (e.g., `TaskId?` alongside `Optional<TaskId>`). `PARAM_TYPE` (v1.2) is narrower than `TYPE`: it has no space and no comma, because a comma separates parameters. Single-line `//` comments are ignored, matching the other specifications in the DSL-First family. The words `returns`, `many`, `status`, `reason`, `wiring`, `from` and `to` are keywords in the positions the grammar gives them.*
+
+*Notes since v1.3: `condition_expr` stops before `//` and before the words `else`, `emits` and `do`. `invariant` is one line, and it stops before `//`. A tool removes the spaces at the ends of both. The words `in`, `initial`, `final` and `none` are keywords only in the positions that the grammar gives them. Thus a state can still have one of these names. `NONE` and `ANY_STATE` are named terminals, so that a parse tree keeps them.*
 
 ### 4.1 The data-hosted concrete syntax
 
@@ -361,6 +501,19 @@ wirings:
 
 In those examples a *context* has the role of the service, and commands and queries are its operations.
 
+The v1.3 elements of the state machine. No runnable example of this repository uses these keys yet. Thus they are a recommendation, not a record of practice.
+
+| Kernel DSL v1.3 | data-hosted key (recommended) |
+|---|---|
+| `initial Draft` | `initial: Draft` |
+| `final Paid, Void` | `final: [Paid, Void]` |
+| `states { Draft = "draft" }` | `states: {Draft: draft}` (a map in place of a list) |
+| `Unknown = none` | `Unknown: null` (YAML), `:unknown nil` (EDN) |
+| `states in status` | `state_field: status` |
+| `* -> Void on cancel` | `from: "*"` |
+
+TOML has no null value. A TOML binding cannot write `Unknown = none` as a value in the map of states. It names that state with a separate key, for example `absent_state = "Unknown"`.
+
 ---
 
 ## 5. Semantics (Pragmatic): Transformations
@@ -373,14 +526,21 @@ This DSL becomes executable through **meta-programs** (generators) in grammar-ho
 - Generate transition methods corresponding to triggers handling guard assertions, state updates, and adding events.
 - Generate Event classes for each `emits`.
 - Generate action stubs/hooks for each `do`.
+- *Since v1.3:* expand each `*` source before generation.
+- *Since v1.3:* generate the state enum with the declared values. Map `none` to the absent value of the host (for example `null`, `None` or an empty optional).
+- *Since v1.3:* generate one predicate hook for each named condition, as for each `do` action.
+- *Since v1.3:* start a new instance in the initial state.
 
 ### 5.2 Model/Service → Tests (M2T)
 - Generate branch tests for every `transition` (positive path verifying target state and events).
 - Generate branch tests for `guard` (if) / `else` combinations.
+- *Since v1.3:* generate one test for each transition after the expansion of `*`.
+- *Since v1.3:* generate one test that each final state refuses each trigger.
 
 ### 5.3 Model → Documentation (M2T)
 - Generate Markdown summaries of domains and models.
 - Generate Mermaid state diagrams mapping visual lifecycles.
+- *Since v1.3:* in a Mermaid state diagram, draw `[*] --> Initial` and `Final --> [*]`. Show the value of each state beside its name.
 
 ### 5.4 Status → Runtime and Documentation
 *Since v1.2.*
@@ -415,11 +575,22 @@ Since v1.2:
 - Both ends of a wiring have a declared type, and the two types are equal.
 - Wiring names are unique in a domain.
 
+Since v1.3:
+- A model has at most one `initial` and at most one `final`. Each state that they name is in `states`.
+- When a model has `states` and no `initial`, the initial state is the first state of `states`.
+- When a model declares `initial`, each state can be reached from the initial state.
+- The initial state is not a final state.
+- A transition with the source `*` expands to one transition for each state that is not final. A transition with a named source replaces the expanded transition that has the same source, target and trigger. The other rules apply after the expansion.
+- A model with a `*` source has `states`.
+- No transition has a final state as its source. (This is the v1.2 rule. The `final` element now declares the final states.)
+- If one state of a model has a value, each state of that model has a value. Two states of one model do not have the same value. At most one state has the value `none`.
+- The field after `states in` is a field of the model. If a state has the value `none`, that field is optional (`T?` or `Optional<T>`).
+
 ---
 
 ## 7. Versioning and Evolution
 
-- This document defines Kernel DSL v1.2.
+- This document defines Kernel DSL v1.3.
 - Backward-compatible grammar additions are tracked as minor versions (v1.2, v1.3).
 - Breaking syntactic changes will require a v2.x version.
 
@@ -446,3 +617,38 @@ Since v1.2:
 **Compatibility.** Every v1.1 model is a valid v1.2 model with the same meaning. An operation with no status is `ready`. No v1.1 construct was removed or changed in meaning.
 
 **How the guideline "verify across multiple domains" was met, and where it was not.** The three additions come from one production codebase that uses the data-hosted binding, with about thirty context manifests. They are implemented in two runnable examples of this repository, which share one small domain. A check builds a parser from the grammar of §4 and reads every example of this file, with valid and invalid models (`tools/check_kernel_grammar.py`). That check found the two corrections above. No generator in this repository reads the v1.2 text syntax yet: the example `java-antlr-minimal` has its own smaller grammar.
+
+### 7.2 What v1.3 adds
+
+The owner accepted these additions on 2026-12-10.
+
+| addition | section | why |
+|---|---|---|
+| `initial NAME` | §3.4, §6 | a state machine has a declared start. Reachability has a start to measure from. |
+| `final name_list` | §3.4, §6 | the v1.2 rule "no transition from a final state" has a declaration to read |
+| a value on a state (`= "text"` or `= none`) | §3.4 | the value in data is in the model, not in a rule of the generator |
+| the source `*` | §3.4, §6 | an operation that each state accepts is one line, not one line for each state |
+| `states in FIELD` | §3.3 | the field that holds the state is declared, not found by its name |
+| named predicate, `do` action, `else` as negation | §3.4 | a generator can generate guards with the same meaning in each host |
+
+**Two corrections of the grammar.** The notes of §4 said that `//` comments are ignored, and the rule `invariant+` said that a block has more than one invariant. The terminals of v1.2 did not agree with these two statements.
+
+| v1.2 | v1.3 |
+|---|---|
+| `condition_expr` takes the rest of the line, with a `//` comment and with `else`, `emits` and `do` | the condition stops before `//`, `else`, `emits` and `do` |
+| `invariant` takes the whole block as one terminal, with comments | one invariant on each line. Comments are ignored. |
+
+**Compatibility.** Every v1.2 model is a valid v1.3 model. Each v1.2 construct keeps its meaning, with two narrow exceptions:
+- A condition that contains `//`, or the word `else`, `emits` or `do`, changes its meaning. Examples are an integer division `a // b`, and the condition text `if user can do it`. To find such a model, look for `//`, `else`, `emits` or `do` after `if` on one line.
+- An invariant that a person wrote on more than one line becomes more than one invariant. Put each invariant on one line.
+
+No v1.2 construct was removed. A state named `initial`, `final`, `in` or `none` stays valid. A model with no `initial` starts in its first state. A model with no `initial` does not get the reachability rule, so it does not become invalid.
+
+**Not added in v1.3:**
+- A hyphen in a state name. The value of the state carries the hyphen.
+- A wildcard target (`A -> * on x`). A target that comes from a parameter is a different idea, and it needs its own design.
+- A prefix in the list of states (`states { initial Draft }`). It would change the meaning of a valid v1.2 model.
+- A grammar for conditions (`and`, `or`, `not`, comparisons). A named predicate is enough for a generator, and the host language has a grammar for the body of the predicate.
+- A rule that joins a trigger to an operation of a service. One codebase is not sufficient evidence for it.
+
+**How the guideline "verify across multiple domains" was met, and where it was not.** All the additions come from one codebase (IKC4) and its generator (`ikc4-codegen`, Rust), which is the first generator that reads the text syntax of §4. That is one domain. The guideline asks for more than one, so v1.3 does not meet it yet. The owner accepted the merge with this risk. To reduce the risk, each addition is optional, each is orthogonal to the others, and none names a concept of IKC4. The examples in [`examples/kernel-dsl-v1.3/`](../examples/kernel-dsl-v1.3/) use more domains (invoices, doors, and the IKC4 model in v1.3 syntax). A person wrote the invoice and door examples for this version, so they are not evidence from a second codebase. `tools/check_kernel_grammar.py` builds a parser from the grammar of §4 and reads every example of this file and each file of that folder, with valid and invalid models.

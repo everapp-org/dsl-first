@@ -86,7 +86,7 @@ The assistant must **measure** (via shell/file inspection, never guessing) and p
 ### 3.1 Stack & Tools Inventory
 | Role | Tool / Language & Version | Purpose in this project |
 |---|---|---|
-| **DSL Languages Used** | e.g., `KERNEL_DSL v1.2`, `BEHAVIOR_DSL v1.0`, `TARGET_DSL v0.1` | Which modeling concerns are active |
+| **DSL Languages Used** | e.g., `KERNEL_DSL v1.3`, `BEHAVIOR_DSL v1.0`, `TARGET_DSL v0.1` | Which modeling concerns are active |
 | **Carrier & Validator** | e.g., Text + ANTLR 4.13 / EDN + Malli / TOML + `tomllib` | Grammar-hosted or data-hosted front end |
 | **Deriver / Emitter** | e.g., Python AST emitter / JavaPoet / Roslyn / Runtime interpreter | How models become executable artifacts |
 | **Target Lane(s)** | e.g., `java "21"` + JUnit 5.11 + Playwright 1.49 + NullAway | Host compiler, test runner, driver, static gates |

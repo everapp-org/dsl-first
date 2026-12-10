@@ -1,4 +1,4 @@
-// invoice.dsl - Kernel DSL v1.3 proposal example (billing domain).
+// invoice.dsl - Kernel DSL v1.3 example (billing domain).
 // It uses each v1.3 addition once: `states in`, state values, `initial`,
 // `final`, a wildcard source, comments after a condition and after an invariant.
 

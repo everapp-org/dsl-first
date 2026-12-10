@@ -1,7 +1,7 @@
-// ikc4_tot.v1.3.dsl - the IKC4 model dsl/tot.dsl (2026-12-06), written in the
-// Kernel DSL v1.3 proposal syntax. This is evidence for the proposal, not a part
-// of the grammar. The v1.2 file has 99 transitions in 197 lines. This file gives
-// the same 99 rows after the expansion of `*` (the check in the proposal compares them).
+// ikc4_tot.dsl - the IKC4 model dsl/tot.dsl (2026-12-06), written in the
+// Kernel DSL v1.3 syntax. This is the evidence for v1.3 (KERNEL_DSL.md section 7.2),
+// not a part of the grammar. The v1.2 file has 99 transitions in 197 lines. This
+// file gives the same 99 rows after the expansion of `*`.
 //
 // The IKC4 conventions of the v1.2 file that this file does not need:
 //   - initial state = the first state      -> `initial Unset`

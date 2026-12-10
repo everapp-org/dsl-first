@@ -5,7 +5,7 @@
 > **Status**: Proposal — motivated by the [qa-tafBase case study](../in_depth_docs/case-study-qa-tafbase.md). Feedback welcome on the tracker.
 
 **Version:** 0.1-draft
-**Companions:** [Kernel DSL v1.2](KERNEL_DSL.md) · [Behavior DSL v1.0](BEHAVIOR_DSL.md) · [Verification DSL v1.0](VERIFICATION_DSL.md)
+**Companions:** [Kernel DSL v1.3](KERNEL_DSL.md) · [Behavior DSL v1.0](BEHAVIOR_DSL.md) · [Verification DSL v1.0](VERIFICATION_DSL.md)
 **Purpose:** This document proposes the **Catalog DSL** — a language for **declaration tables**: typed rows of named things that are *data, not lifecycles*. Element catalogs, configuration keys, device/target matrices, suite manifests, lookup maps. It fills the largest gap found when applying the stock DSL trio to a real test-automation framework: the framework's most mechanical mass was neither entities-with-states nor procedures — it was *tables of declarations*.
 
 ---

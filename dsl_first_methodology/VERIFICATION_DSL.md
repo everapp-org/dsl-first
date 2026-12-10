@@ -4,7 +4,7 @@
 > **License**: Apache 2.0 — see [LICENSE](../LICENSE)
 
 **Version:** 1.0  
-**Companions:** [Kernel DSL Specification v1.2](KERNEL_DSL.md) · [Behavior DSL Specification v1.0](BEHAVIOR_DSL.md)  
+**Companions:** [Kernel DSL Specification v1.3](KERNEL_DSL.md) · [Behavior DSL Specification v1.0](BEHAVIOR_DSL.md)  
 **Purpose:** This document defines the **Verification DSL** — a language an AI coding assistant uses to write a **model** of what must hold: the checkable claims a system makes about itself. Each claim invokes one of the same fixed set of operations the host application provides, observes the result, and asserts on it. From the model, two artifacts are derived: a runnable check suite, and **living documentation** — prose a newcomer can read, in which each claim is rendered with its current verdict.
 
 ## TL;DR — this file can be used alone

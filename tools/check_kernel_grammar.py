@@ -10,10 +10,15 @@ from it, and requires that:
 
   - every example in the specification parses. A fragment, such as one
     model or one service, is put inside a small domain first;
-  - each VALID model below parses. One of them is a v1.1 model, so the claim
-    "every v1.1 model is a valid v1.2 model" has a check;
+  - each .dsl file in examples/kernel-dsl-v1.3/ parses;
+  - each VALID model below parses. One of them is a v1.1 model and one is a
+    v1.2 model, so the claims "every v1.1 model is a valid v1.2 model" and
+    "every v1.2 model is a valid v1.3 model" have a check;
   - each INVALID model below is REFUSED. These are the planted failures: a
-    grammar that accepts everything would parse the valid models too.
+    grammar that accepts everything would parse the valid models too;
+  - each READS model below gives the expected conditions and invariants.
+    This is the check of the two corrections of v1.3: a condition stops
+    before `//`, `else`, `emits` and `do`, and an invariant is one line.
 
 It checks the grammar only. The well-formedness rules of section 6 (a status
 has a reason, the two ends of a wiring agree) need a model reader, and the
@@ -34,7 +39,9 @@ try:
 except ImportError:
     sys.exit("This check needs the parser library: pip install lark")
 
-SPEC = Path(__file__).resolve().parent.parent / "dsl_first_methodology" / "KERNEL_DSL.md"
+ROOT = Path(__file__).resolve().parent.parent
+SPEC = ROOT / "dsl_first_methodology" / "KERNEL_DSL.md"
+EXAMPLES = ROOT / "examples" / "kernel-dsl-v1.3"
 
 VALID = {
     "a v1.1 model, unchanged": '''
@@ -141,6 +148,49 @@ VALID = {
                 }
             }
         }''',
+    "a v1.2 model with states named initial, final, in and none": '''
+        domain D {
+            level l {
+                model M {
+                    states { initial final, in none }
+                    transitions {
+                        initial -> final on go
+                        in -> none on stop
+                    }
+                }
+            }
+        }''',
+    "v1.3: states in, values, none, initial, final, the source *": '''
+        domain Billing {
+            level domain {
+                model Invoice {
+                    fields {
+                        id: InvoiceId
+                        state: InvoiceState?
+                    }
+                    states in state {
+                        Unknown = none
+                        Draft = "draft", Sent = "sent"
+                        Paid = "paid" Void = "void"
+                    }
+                    initial Draft
+                    final Paid, Void
+                    transitions {
+                        Draft -> Sent on send
+                        Sent -> Paid on pay(amount) if payment_covers_total else Sent emits InvoicePaid do notify
+                        * -> Void on cancel
+                            emits InvoiceVoided
+                    }
+                    invariants {
+                        // A comment line.
+                        total >= 0   // a comment after an invariant
+                        A paid invoice has no open line.
+                    }
+                }
+            }
+        }''',
+    "v1.3: final with one state, and no initial": '''
+        domain D { level l { model M { states { A, B } final B transitions { A -> B on go } } } }''',
 }
 
 INVALID = {
@@ -160,6 +210,48 @@ INVALID = {
         'domain D { level l { wiring w { from S.a.b to S.c.d } } }',
     "a parameter type with a space":
         'domain D { level l { service S { operation a(x: Big Int) } } }',
+    "v1.3: a hyphen in a state name":
+        'domain D { level l { model M { states { main-line, Open } } } }',
+    "v1.3: a wildcard target":
+        'domain D { level l { model M { states { A } transitions { A -> * on go } } } }',
+    "v1.3: a state value that is a number":
+        'domain D { level l { model M { states { A = 1 } } } }',
+    "v1.3: a state value that is a bare word":
+        'domain D { level l { model M { states { A = open } } } }',
+    "v1.3: initial with two states":
+        'domain D { level l { model M { states { A, B } initial A, B } } }',
+    "v1.3: final with no state":
+        'domain D { level l { model M { states { A } final } } }',
+    "v1.3: states in with no field":
+        'domain D { level l { model M { states in { A } } } }',
+    "v1.3: initial in a level":
+        'domain D { level l { initial A } }',
+}
+
+# Each model below must parse, and give these conditions and invariants.
+READS = {
+    "v1.3: a // comment after a condition is a comment": (
+        'domain D { level l { model M { states { A, B } transitions {\n'
+        '    A -> B on go if ready // the host checks this\n'
+        '} } } }',
+        ["ready"], []),
+    "v1.3: else, emits and do on the line of the condition": (
+        'domain D { level l { model M { states { A, B } transitions {\n'
+        '    A -> B on go if ready else A emits Gone do log\n'
+        '} } } }',
+        ["ready"], []),
+    "v1.3: a condition word that only contains do or else": (
+        'domain D { level l { model M { states { A, B } transitions {\n'
+        '    A -> B on go if is_done_or_elsewhere\n'
+        '} } } }',
+        ["is_done_or_elsewhere"], []),
+    "v1.3: one invariant on each line, comments ignored": (
+        'domain D { level l { model M { states { A } invariants {\n'
+        '    // The total is never negative.\n'
+        '    total >= 0 // an inline comment\n'
+        '    count <= 10\n'
+        '} } } }',
+        [], ["total >= 0", "count <= 10"]),
 }
 
 
@@ -200,15 +292,26 @@ def models_in(text: str) -> dict:
     return found
 
 
+def texts_of(tree, rule: str) -> list:
+    """The text of each `rule` node of a parse tree, with no spaces at the ends."""
+    return [str(node.children[0]).strip() for node in tree.iter_subtrees_topdown()
+            if node.data == rule]
+
+
 def main() -> int:
     text = SPEC.read_text(encoding="utf-8")
     parser = Lark(grammar_of(text), start="start", parser="earley")
     from_spec = models_in(text)
+    from_files = {f"example file {path.relative_to(ROOT)}": path.read_text(encoding="utf-8")
+                  for path in sorted(EXAMPLES.glob("*.dsl"))}
+    if len(from_files) < 3:
+        print(f"FAIL read {len(from_files)} files in {EXAMPLES.relative_to(ROOT)}, and it must read at least 3")
+        return 1
     if len(from_spec) < 8:
         print(f"FAIL read {len(from_spec)} examples in the specification, and it must read at least 8")
         return 1
     bad = 0
-    for name, model in {**from_spec, **VALID}.items():
+    for name, model in {**from_spec, **from_files, **VALID}.items():
         if model is None:
             bad += 1
             print(f"FAIL     {name} starts with a word that WRAP does not know. Add it to WRAP.")
@@ -226,7 +329,22 @@ def main() -> int:
             print(f"FAIL     {name} must be refused, and the grammar accepts it")
         except LarkError:
             print(f"refused  {name}")
-    print(f"\n{len(from_spec) + len(VALID)} valid models, {len(INVALID)} invalid models, {bad} failure(s)")
+    for name, (model, conditions, invariants) in READS.items():
+        try:
+            tree = parser.parse(model)
+        except LarkError as error:
+            bad += 1
+            print(f"FAIL     {name} must parse: {str(error).splitlines()[0]}")
+            continue
+        got = (texts_of(tree, "condition_expr"), texts_of(tree, "invariant"))
+        if got == (conditions, invariants):
+            print(f"reads    {name}")
+        else:
+            bad += 1
+            print(f"FAIL     {name}: expected {(conditions, invariants)}, got {got}")
+    total = len(from_spec) + len(from_files) + len(VALID)
+    print(f"\n{total} valid models, {len(INVALID)} invalid models, "
+          f"{len(READS)} read checks, {bad} failure(s)")
     return 1 if bad else 0
 
 
