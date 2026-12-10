@@ -248,7 +248,8 @@ model Ticket {
 ```
 
 - A transition with the source `*` gives one transition for each state that is not final. The target and the clauses (`if`, `else`, `emits`, `do`) are the same in each.
-- A transition with a named source replaces the transition of a wildcard that has the same source, target and trigger.
+- The expanded transitions go in the place of the `*` transition, in the order of `states`.
+- A transition with a named source replaces the transition of a wildcard that has the same source, target and trigger. It replaces the whole transition, with all its clauses. Thus the `else` branch of the `*` transition does not apply to that source.
 - A tool expands each `*` before it applies the rules of §6 and before it generates code.
 
 There is no wildcard target. `A -> * on x` is not valid.
@@ -419,7 +420,7 @@ param_list      = NAME ("," NAME)*
 
 name_list       = NAME ("," NAME)*
 
-condition_expr  = /(?:(?!\/\/|\b(?:else|emits|do)\b)[^{}\n])+/
+condition_expr  = /(?!\/\/|\b(?:else|emits|do)\b)[^{}\s](?:(?!\/\/|\b(?:else|emits|do)\b)[^{}\n])*/
 
 invariants      = "invariants" "{" invariant+ "}"
 invariant       = /(?!\/\/)[^}\s](?:(?!\/\/)[^}\n])*/
@@ -457,7 +458,7 @@ COMMENT         : "//" /[^\n]*/
 
 *Notes: `TYPE` and `condition_expr` are intentionally permissive and domain-agnostic. You decide how to interpret types and conditions in your generators. One exception since v1.3: a condition that is one `NAME` is a named predicate (§3.4). Both `TYPE` and `PARAM_TYPE` accept an optional `?` suffix shorthand (e.g., `TaskId?` alongside `Optional<TaskId>`). `PARAM_TYPE` (v1.2) is narrower than `TYPE`: it has no space and no comma, because a comma separates parameters. Single-line `//` comments are ignored, matching the other specifications in the DSL-First family. The words `returns`, `many`, `status`, `reason`, `wiring`, `from` and `to` are keywords in the positions the grammar gives them.*
 
-*Notes since v1.3: `condition_expr` stops before `//` and before the words `else`, `emits` and `do`. `invariant` is one line, and it stops before `//`. A tool removes the spaces at the ends of both. The words `in`, `initial`, `final` and `none` are keywords only in the positions that the grammar gives them. Thus a state can still have one of these names. `NONE` and `ANY_STATE` are named terminals, so that a parse tree keeps them.*
+*Notes since v1.3: `condition_expr` stops before `//` and before the words `else`, `emits` and `do`. Its first character is not a space, so a condition is never empty. `invariant` is one line, and it stops before `//`. A tool removes the spaces at the ends of both. The words `in`, `initial`, `final` and `none` are keywords only in the positions that the grammar gives them. Thus a state can still have one of these names. `NONE` and `ANY_STATE` are named terminals, so that a parse tree keeps them.*
 
 ### 4.1 The data-hosted concrete syntax
 
@@ -580,7 +581,8 @@ Since v1.3:
 - When a model has `states` and no `initial`, the initial state is the first state of `states`.
 - When a model declares `initial`, each state can be reached from the initial state.
 - The initial state is not a final state.
-- A transition with the source `*` expands to one transition for each state that is not final. A transition with a named source replaces the expanded transition that has the same source, target and trigger. The other rules apply after the expansion.
+- A transition with the source `*` expands to one transition for each state that is not final. The expanded transitions go in the place of the `*` transition, in the order of `states`. A transition with a named source replaces the whole expanded transition that has the same source, target and trigger, with its `if`, `else`, `emits` and `do`. The other rules apply after the expansion.
+- A condition after `if` is not empty.
 - A model with a `*` source has `states`.
 - No transition has a final state as its source. (This is the v1.2 rule. The `final` element now declares the final states.)
 - If one state of a model has a value, each state of that model has a value. Two states of one model do not have the same value. At most one state has the value `none`.
@@ -635,7 +637,7 @@ The owner accepted these additions on 2026-12-10.
 
 | v1.2 | v1.3 |
 |---|---|
-| `condition_expr` takes the rest of the line, with a `//` comment and with `else`, `emits` and `do` | the condition stops before `//`, `else`, `emits` and `do` |
+| `condition_expr` takes the rest of the line, with a `//` comment and with `else`, `emits` and `do` | the condition stops before `//`, `else`, `emits` and `do`. It starts with a character that is not a space, so `if else B` is not valid. |
 | `invariant` takes the whole block as one terminal, with comments | one invariant on each line. Comments are ignored. |
 
 **Compatibility.** Every v1.2 model is a valid v1.3 model. Each v1.2 construct keeps its meaning, with two narrow exceptions:

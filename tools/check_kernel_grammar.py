@@ -226,6 +226,14 @@ INVALID = {
         'domain D { level l { model M { states in { A } } } }',
     "v1.3: initial in a level":
         'domain D { level l { initial A } }',
+    "v1.3: an empty condition before else":
+        'domain D { level l { model M { states { A, B } transitions { A -> B on go if else A } } } }',
+    "v1.3: an empty condition before a comment":
+        'domain D { level l { model M { states { A, B } transitions { A -> B on go if // c\n } } } }',
+    "v1.3: an empty condition before emits":
+        'domain D { level l { model M { states { A, B } transitions { A -> B on go if emits E } } } }',
+    "v1.3: an empty condition before do":
+        'domain D { level l { model M { states { A, B } transitions { A -> B on go if do y } } } }',
 }
 
 # Each model below must parse, and give these conditions and invariants.
