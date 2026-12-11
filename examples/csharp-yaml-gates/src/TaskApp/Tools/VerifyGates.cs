@@ -77,8 +77,10 @@ public static class VerifyGates
                     Directory.CreateDirectory(project);
                     CopyProject(baseDir, project);
                     string target = Path.Combine(project, file);
-                    string text = File.ReadAllText(target, Encoding.UTF8);
-                    int at = text.IndexOf(find, StringComparison.Ordinal);
+                    string text = File.ReadAllText(target, Encoding.UTF8).Replace("\r\n", "\n");
+                    string normalizedFind = find.Replace("\r\n", "\n");
+                    string normalizedReplace = Model.Text(defect.GetValueOrDefault("replace")).Replace("\r\n", "\n");
+                    int at = text.IndexOf(normalizedFind, StringComparison.Ordinal);
                     if (at < 0)
                     {
                         lines.Add($"BROKEN {name}: the text to replace is not in {file}");
@@ -87,9 +89,9 @@ public static class VerifyGates
                     }
                     string replaced = string.Concat(
                         text.AsSpan(0, at),
-                        Model.Text(defect.GetValueOrDefault("replace")),
-                        text.AsSpan(at + find.Length));
-                    File.WriteAllText(target, replaced, Encoding.UTF8);
+                        normalizedReplace,
+                        text.AsSpan(at + normalizedFind.Length));
+                    File.WriteAllText(target, replaced, new UTF8Encoding(encoderShouldEmitUTF8Identifier: false));
                     var failures = Gates.Run(project).Failures;
                     bool fires = failures.Any(f => f.StartsWith($"[{name}]", StringComparison.Ordinal) && f.Contains(expect, StringComparison.Ordinal));
                     if (fires)

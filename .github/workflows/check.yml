@@ -22,26 +22,35 @@ jobs:
       - run: python3 tools/check_all_grammars.py
 
   csharp-examples:
-    # All C# / .NET examples must build, verify their generated artifacts, and pass all gates/planted failures.
-    runs-on: ubuntu-latest
+    # All C# / .NET examples must build, verify generated artifacts, and pass all gates/planted
+    # failures on both Linux and Windows with zero Java or Python dependency.
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v4
-      - uses: actions/setup-java@v4
-        with:
-          distribution: "temurin"
-          java-version: "21"
       - uses: actions/setup-dotnet@v4
         with:
           dotnet-version: |
             8.0.x
             10.0.x
-      - name: Verify csharp-antlr-minimal
+      - name: Verify csharp-antlr-minimal (cross-platform CLI)
+        working-directory: examples/csharp-antlr-minimal
+        run: dotnet run -- --verify-preview
+      - name: Verify csharp-antlr-minimal wrapper (Linux bash)
+        if: runner.os == 'Linux'
         working-directory: examples/csharp-antlr-minimal
         run: ./verify-generated-preview.sh
+      - name: Verify csharp-antlr-minimal wrapper (Windows PowerShell)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        working-directory: examples/csharp-antlr-minimal
+        run: ./verify-generated-preview.ps1
       - name: Verify csharp-yaml-gates
         working-directory: examples/csharp-yaml-gates
         run: dotnet test
       - name: Verify csharp-roslyn-sourcegen
         working-directory: examples/csharp-roslyn-sourcegen
         run: dotnet test
-

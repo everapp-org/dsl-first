@@ -90,7 +90,7 @@ The DSL-First modeling languages (`KERNEL_DSL`, `BEHAVIOR_DSL`, `VERIFICATION_DS
 | Target Language | Status in Repo | Target Profile(s) in [`TARGET_DSL.md`](dsl_first_methodology/TARGET_DSL.md) | Binding(s) & Toolchain | Runnable Example(s) in [`examples/`](examples/) |
 |---|---|---|---|---|
 | **Java 21++ (17+)** | Target Profile + Runnable Examples | `java_21pp` | Grammar-hosted (`ANTLR 4` + `JavaPoet`) · Data-hosted (`SnakeYAML` + reflection + `JavacTask` AST gates) | [`java-antlr-minimal`](examples/java-antlr-minimal/README.md), [`java-yaml-gates`](examples/java-yaml-gates/README.md) |
-| **C# 13 / .NET 10** | Target Profiles (3 variants) + Runnable Examples | `csharp_13_core`, `csharp_13_qa`, `csharp_13_win_compiler` | Grammar-hosted (`ANTLR 4` + Roslyn `SyntaxFactory`) · In-compiler (`IIncrementalGenerator` + `CA1416` OS guards) · Data-hosted (`YamlDotNet` + reflection + Roslyn AST gates) | [`csharp-antlr-minimal`](examples/csharp-antlr-minimal/README.md), [`csharp-roslyn-sourcegen`](examples/csharp-roslyn-sourcegen/README.md), [`csharp-yaml-gates`](examples/csharp-yaml-gates/README.md) |
+| **C# 13 / .NET 10** | Target Profiles (3 variants) + Runnable Examples | `csharp_13_core`, `csharp_13_qa`, `csharp_13_win_compiler` | Pure .NET (zero Java): `Superpower`/`Pidgin`/`Farkle` or pre-generated `ANTLR 4` runtime + Roslyn `SyntaxFactory` · In-compiler (`IIncrementalGenerator` + `CA1416` OS guards) · Data-hosted (`YamlDotNet` + reflection + Roslyn AST gates) | [`csharp-antlr-minimal`](examples/csharp-antlr-minimal/README.md), [`csharp-roslyn-sourcegen`](examples/csharp-roslyn-sourcegen/README.md), [`csharp-yaml-gates`](examples/csharp-yaml-gates/README.md) |
 | **Python 3.12+** | Target Profile + Runnable Example | `python_312` | Data-hosted (`tomllib` + `importlib` + `ast` gates) · Cross-language `Lark` EBNF checker | [`python-toml-gates`](examples/python-toml-gates/README.md), [`tools/check_all_grammars.py`](tools/check_all_grammars.py) |
 | **Clojure** | Runnable Examples | *(Data-hosted EDN)* | Data-hosted (`EDN` + `malli` schema + multi-level runtime interpreters) | [`clojure-edn-minimal`](examples/clojure-edn-minimal/README.md), [`clojure-edn-contexts`](examples/clojure-edn-contexts/README.md) |
 | **Rust 1.96+** | Target Profile + Rosetta Stone | `rust_196` | `serde` / `schemars` / proc-macros + `cargo test` + `clippy -D warnings` | Specified in [`TARGET_DSL.md` §5.6](dsl_first_methodology/TARGET_DSL.md) |
@@ -109,6 +109,8 @@ No long reading list, and no methodology jargon to memorize. Copy **one folder**
 
 Drop the [`dsl_first_methodology/`](dsl_first_methodology/) folder into your project — either as an agent skill (so your assistant discovers [`SKILL.md`](dsl_first_methodology/SKILL.md) automatically) or at the project root:
 
+**Linux / macOS (bash):**
+
 ```bash
 # Option A: Install as an auto-discovered skill (Claude Code, Codex, Antigravity, Cursor)
 mkdir -p .agents/skills
@@ -116,6 +118,17 @@ cp -r path/to/dsl-first/dsl_first_methodology .agents/skills/dsl-first
 
 # Option B: Copy the folder directly into your project root
 cp -r path/to/dsl-first/dsl_first_methodology ./dsl_first_methodology
+```
+
+**Windows (PowerShell):**
+
+```powershell
+# Option A: Install as an auto-discovered skill (Claude Code, Codex, Antigravity, Cursor)
+New-Item -ItemType Directory -Force .agents\skills | Out-Null
+Copy-Item -Recurse path\to\dsl-first\dsl_first_methodology .agents\skills\dsl-first
+
+# Option B: Copy the folder directly into your project root
+Copy-Item -Recurse path\to\dsl-first\dsl_first_methodology .\dsl_first_methodology
 ```
 
 You do not need to read the files inside the folder — [`SKILL.md`](dsl_first_methodology/SKILL.md) routes your assistant to the right specification only when needed:
@@ -231,7 +244,7 @@ We are looking for implementers to contribute guides and examples for:
 - TypeScript (`ts-morph`)
 - Go (`jennifer`)
 
-If you change any of the five DSL specifications (`KERNEL_DSL.md`, `BEHAVIOR_DSL.md`, `VERIFICATION_DSL.md`, `CATALOG_DSL.md`, `TARGET_DSL.md`), run `python3 tools/check_kernel_grammar.py` and `python3 tools/check_all_grammars.py` (they need `pip install lark`). They build parsers directly from the EBNF blocks in the specifications and validate every example plus planted failures. The workflow `.github/workflows/check.yml` runs both checks on each pull request. Nobody needs these tools to *use* the methodology.
+If you change any of the five DSL specifications (`KERNEL_DSL.md`, `BEHAVIOR_DSL.md`, `VERIFICATION_DSL.md`, `CATALOG_DSL.md`, `TARGET_DSL.md`), run `python3 tools/check_kernel_grammar.py` and `python3 tools/check_all_grammars.py` (on Windows use `python` or `py` instead of `python3`; both scripts need `pip install lark`). They build parsers directly from the EBNF blocks in the specifications and validate every example plus planted failures. The workflow `.github/workflows/check.yml` runs both checks on each pull request. Nobody needs these tools to *use* the methodology.
 
 See an issue or want to contribute? Open a PR!
 

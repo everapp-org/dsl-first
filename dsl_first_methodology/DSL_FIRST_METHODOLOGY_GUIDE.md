@@ -1217,16 +1217,17 @@ How derivation hooks into your build depends on the binding. **Grammar-hosted** 
 
 ### 8.3 .NET / MSBuild Integration (C#)
 
+For `.NET` repositories (especially corporate Windows developer machines where Java is not installed), keep the build **100% pure .NET**:
+
+- **Preferred (zero external script):** package the pipeline as a Roslyn incremental source generator (`IIncrementalGenerator`) with `<AdditionalFiles Include="model/domain.dsl" />` so the C# compiler derives types in-process during `dotnet build` — see [`examples/csharp-roslyn-sourcegen`](../examples/csharp-roslyn-sourcegen/README.md).
+- **Standalone CLI generator:** use a native .NET parser library (**Superpower**, **Pidgin**, **Parlot**, or **Farkle**) or a pre-generated `Antlr4.Runtime.Standard` parser (avoiding Java-dependent `Antlr4BuildTasks` during everyday `dotnet build`) plus Roslyn (`Microsoft.CodeAnalysis.CSharp`):
+
 ```xml
 <ItemGroup>
-  <!-- ANTLR 4 MSBuild task compiles Grammar/*.g4 into C# lexer/parser classes before compilation -->
+  <!-- Pure .NET: native parser library (e.g. Superpower / Pidgin / Farkle)
+       or pre-generated ANTLR 4 C# parser + Antlr4.Runtime.Standard (zero Java at build time) -->
   <PackageReference Include="Antlr4.Runtime.Standard" Version="4.13.1" />
-  <PackageReference Include="Antlr4BuildTasks" Version="12.14.0" PrivateAssets="all" />
   <PackageReference Include="Microsoft.CodeAnalysis.CSharp" Version="5.0.0" />
-
-  <Antlr4 Include="Grammar/MyDSL.g4">
-    <Package>Everapp</Package>
-  </Antlr4>
 </ItemGroup>
 
 <Target Name="GenerateFromDsl" BeforeTargets="CoreCompile">
@@ -1236,8 +1237,6 @@ How derivation hooks into your build depends on the binding. **Grammar-hosted** 
   </ItemGroup>
 </Target>
 ```
-
-(Alternatively, package the pipeline as a Roslyn incremental source generator implementing `IIncrementalGenerator` with `<AdditionalFiles Include="model/domain.dsl" />` so the C# compiler runs it in-process during `dotnet build` — see the runnable [`examples/csharp-roslyn-sourcegen`](../examples/csharp-roslyn-sourcegen/README.md) example.)
 
 ### 8.4 npm/Node.js Integration
 
@@ -1743,7 +1742,7 @@ See [`TARGET_DSL.md` §1.1 & §5](TARGET_DSL.md) for the complete Target Profile
 | Language | Status & Target Profile (`TARGET_DSL.md`) | Carrier + validation | Derivation & Gates | Runnable Examples in `examples/` |
 |----------|-------------------------------------------|----------------------|--------------------|----------------------------------|
 | **Java 21++ (17+)** | `java_21pp` (§5.2) | text DSL · ANTLR 4 — or YAML/JSON data · SnakeYAML, Jackson | JavaPoet — or reflection + `JavacTask` AST gates + JSpecify/NullAway | [`java-antlr-minimal`](../examples/java-antlr-minimal/README.md), [`java-yaml-gates`](../examples/java-yaml-gates/README.md) |
-| **C# 13 / .NET 10** | `csharp_13_core`, `csharp_13_qa`, `csharp_13_win_compiler` (§5.3) | text DSL · ANTLR 4 (`Antlr4BuildTasks`), Roslyn `AdditionalFiles` — or YAML/JSON data · `YamlDotNet`, `System.Text.Json` | Roslyn `SyntaxFactory`, `IIncrementalGenerator` (`CA1416`) — or reflection + Roslyn `CSharpSyntaxTree.ParseText` gates | [`csharp-antlr-minimal`](../examples/csharp-antlr-minimal/README.md), [`csharp-roslyn-sourcegen`](../examples/csharp-roslyn-sourcegen/README.md), [`csharp-yaml-gates`](../examples/csharp-yaml-gates/README.md) |
+| **C# 13 / .NET 10** | `csharp_13_core`, `csharp_13_qa`, `csharp_13_win_compiler` (§5.3) | Pure .NET (zero Java): text DSL · `Superpower`/`Pidgin`/`Farkle`, pre-generated `Antlr4.Runtime.Standard`, Roslyn `AdditionalFiles` — or YAML/JSON data · `YamlDotNet`, `System.Text.Json` | Roslyn `SyntaxFactory`, `IIncrementalGenerator` (`CA1416`) — or reflection + Roslyn `CSharpSyntaxTree.ParseText` gates | [`csharp-antlr-minimal`](../examples/csharp-antlr-minimal/README.md), [`csharp-roslyn-sourcegen`](../examples/csharp-roslyn-sourcegen/README.md), [`csharp-yaml-gates`](../examples/csharp-yaml-gates/README.md) |
 | **Python 3.12+** | `python_312` (§5.1) | text DSL · Lark, ANTLR 4 — or TOML/JSON data · `tomllib`, dataclasses | `ast` / template emitter — or `importlib` + `ast.walk` gates + `mypy --strict` | [`python-toml-gates`](../examples/python-toml-gates/README.md), [`tools/check_all_grammars.py`](../tools/check_all_grammars.py) |
 | **Clojure / Lisp** | *(Data-hosted EDN)* | **EDN data · malli, clojure.spec (no parser)** | **interpretation, or macros** | [`clojure-edn-minimal`](../examples/clojure-edn-minimal/README.md), [`clojure-edn-contexts`](../examples/clojure-edn-contexts/README.md) |
 | **Rust 1.96+** | `rust_196` (§5.6) | text DSL · pest, nom — or YAML/JSON data · `serde`, `schemars` | Rust emitter, `quote` / proc-macros + `cargo test` + `clippy -D warnings` | Specified in [`TARGET_DSL.md` §5.6](TARGET_DSL.md) |

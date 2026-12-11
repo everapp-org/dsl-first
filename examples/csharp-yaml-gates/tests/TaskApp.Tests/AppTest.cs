@@ -122,4 +122,56 @@ public sealed class AppTest
         Assert.True(outcome.Silent == 0, string.Join("\n", outcome.Lines));
         Assert.True(outcome.Total >= 10, "one planted failure or more for each gate");
     }
+
+    [Fact]
+    public void GatesAndPlantedFailuresHoldWithWindowsCrlfLineEndings()
+    {
+        string tempDir = Path.Combine(Path.GetTempPath(), $"crlf-check-{Guid.NewGuid():N}");
+        try
+        {
+            Directory.CreateDirectory(tempDir);
+            var utf8NoBom = new System.Text.UTF8Encoding(encoderShouldEmitUTF8Identifier: false);
+            var textExtensions = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
+            {
+                ".yaml", ".yml", ".md", ".txt", ".cs"
+            };
+
+            foreach (string file in Directory.GetFiles(Root, "*", SearchOption.AllDirectories))
+            {
+                string rel = Path.GetRelativePath(Root, file);
+                string[] parts = rel.Split(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
+                if (parts.Any(p => p is "bin" or "obj" or "TestResults" or ".git"))
+                {
+                    continue;
+                }
+                string dest = Path.Combine(tempDir, rel);
+                Directory.CreateDirectory(Path.GetDirectoryName(dest)!);
+                if (textExtensions.Contains(Path.GetExtension(file)))
+                {
+                    string crlf = File.ReadAllText(file, System.Text.Encoding.UTF8)
+                        .Replace("\r\n", "\n")
+                        .Replace("\n", "\r\n");
+                    File.WriteAllText(dest, crlf, utf8NoBom);
+                }
+                else
+                {
+                    File.Copy(file, dest, overwrite: true);
+                }
+            }
+
+            Gates.Report report = Gates.Run(tempDir);
+            Assert.Empty(report.Failures);
+
+            VerifyGates.Outcome outcome = VerifyGates.Run(tempDir);
+            Assert.True(outcome.Silent == 0, string.Join("\n", outcome.Lines));
+            Assert.True(outcome.Total >= 10, "one planted failure or more for each gate");
+        }
+        finally
+        {
+            if (Directory.Exists(tempDir))
+            {
+                Directory.Delete(tempDir, recursive: true);
+            }
+        }
+    }
 }

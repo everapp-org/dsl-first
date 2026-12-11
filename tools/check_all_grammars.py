@@ -2,12 +2,12 @@
 """Parse and validate the EBNF grammars of all five DSL-First specifications.
 
     pip install lark
-    python3 tools/check_all_grammars.py
+    python3 tools/check_all_grammars.py   # Windows: python (or py) tools/check_all_grammars.py
 
 Optional: validate real-world project `.dsl` files against the official spec
 grammars via repeatable `--check-file <dsl>:<path>` flags:
 
-    python3 tools/check_all_grammars.py \\
+    python3 tools/check_all_grammars.py \\   # Windows: python (or py) tools/check_all_grammars.py ...
         --check-file kernel:path/to/kernel.dsl \\
         --check-file behavior:path/to/behavior.dsl \\
         --check-file verification:path/to/verification.dsl \\

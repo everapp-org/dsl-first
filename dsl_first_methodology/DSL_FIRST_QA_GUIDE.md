@@ -1428,7 +1428,7 @@ rule CancellationWindow {
 | **Clojure** | EDN + malli schemas | Cucumber-clj or custom | clojure.test | Allure |
 | **JavaScript** | PEG.js / ts-morph | Cucumber.js | Jest | Allure |
 | **Python** | ANTLR, Lark | Behave, pytest-bdd | pytest | Allure |
-| **C#/.NET** | ANTLR | SpecFlow | FluentAssertions | Allure |
+| **C#/.NET** | Superpower, Pidgin, Farkle, or pre-generated ANTLR (zero Java) | NUnit 4 / xUnit / Reqnroll | FluentAssertions / Assert.Multiple | Allure |
 | **Go** | ANTLR, PEG | Godog | testify | Allure |
 
 > **Clojure note:** In the data-hosted binding, there is no parser — the model is EDN data read directly by an interpreter. See the [clojure-edn-minimal](../examples/clojure-edn-minimal/README.md) and [clojure-edn-contexts](../examples/clojure-edn-contexts/README.md) examples.
@@ -1556,11 +1556,13 @@ test-automation/
 ├── reports/
 │   ├── allure-results/
 │   └── living-docs/               # Generated from Verification DSL
-├── scripts/
-│   ├── generate-tests.sh
+├── scripts/                       # Cross-platform build/CLI entry points (avoid bash-only .sh in Windows/.NET repos)
+│   ├── generate-tests.sh          #   (or .ps1 / dotnet run -- ... / MSBuild target on Windows/.NET)
 │   └── generate-living-docs.sh
 └── README.md
 ```
+
+> **Windows & .NET note:** Do **not** generate bash-only `./scripts/*.sh` wrappers in Windows or `.NET` repositories. Expose generation, gates, planted-failure verification, and living-docs derivation directly via `dotnet test` / `dotnet run --project ... -- <command>` (as in [`examples/csharp-yaml-gates`](../examples/csharp-yaml-gates/README.md) and [`examples/csharp-antlr-minimal`](../examples/csharp-antlr-minimal/README.md)), optionally paired with thin `.ps1` + `.sh` wrappers when developers run scripts manually.
 
 ### 12.3 Sample CI/CD Integration
 
@@ -1613,6 +1615,28 @@ jobs:
           # Deploy to GitHub Pages or internal wiki
 ```
 
+**Windows / .NET cross-platform equivalent (`ubuntu-latest` + `windows-latest`, zero bash scripts):**
+
+```yaml
+# .github/workflows/qa-tests-dotnet.yml
+jobs:
+  generate-and-test:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: "10.0.x"
+      - name: Run tests, gates, and planted failures
+        run: dotnet test
+      - name: Verify derived docs are fresh
+        run: dotnet run --project src/TaskApp -- gates
+```
+
 ---
 
 ## 13. Gates: Make the Test Suite Able to Fail
@@ -1663,7 +1687,7 @@ gates:
     kind: hard
     reads_at_least: 12            # features
     planted:
-      - file: scripts/run-tests.sh
+      - file: scripts/run-tests.sh          # or scripts/run-tests.ps1 / .csproj / CI workflow in Windows/.NET repos
         find: '@generated'
         replace: '@genrated'
         expect: "ran 0 scenarios, and it must run at least"

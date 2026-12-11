@@ -163,7 +163,7 @@ public sealed class KernelDslIncrementalGenerator : IIncrementalGenerator
     private static string FormatUnit(MemberDeclarationSyntax typeDecl, string headerComment, bool includeSystemUsing)
     {
         FileScopedNamespaceDeclarationSyntax ns = FileScopedNamespaceDeclaration(ParseName(NamespaceName))
-            .WithLeadingTrivia(Comment(headerComment), CarriageReturnLineFeed);
+            .WithLeadingTrivia(Comment(headerComment), LineFeed);
 
         if (includeSystemUsing)
         {
@@ -172,7 +172,7 @@ public sealed class KernelDslIncrementalGenerator : IIncrementalGenerator
 
         CompilationUnitSyntax unit = CompilationUnit()
             .AddMembers(ns.AddMembers(typeDecl))
-            .NormalizeWhitespace();
+            .NormalizeWhitespace(eol: "\n");
 
         return unit.ToFullString() + "\n";
     }
