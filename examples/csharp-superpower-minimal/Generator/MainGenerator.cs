@@ -149,8 +149,47 @@ public static class MainGenerator
         {
             Console.Error.WriteLine();
             Console.Error.WriteLine("generated-preview/ is stale. Run 'dotnet run -- --update-preview' and commit.");
+            return status;
         }
-        return status;
+
+        return VerifyGeneratedCodeCompiles(generatedFiles);
+    }
+
+    private static int VerifyGeneratedCodeCompiles(IReadOnlyList<(string FileName, string Content)> generatedFiles)
+    {
+        SyntaxTree[] trees = generatedFiles
+            .Select(f => CSharpSyntaxTree.ParseText(f.Content, path: f.FileName))
+            .ToArray();
+
+        string tpa = (string)(AppContext.GetData("TRUSTED_PLATFORM_ASSEMBLIES")
+            ?? throw new InvalidOperationException("TRUSTED_PLATFORM_ASSEMBLIES is unavailable."));
+        MetadataReference[] references = tpa
+            .Split(Path.PathSeparator, StringSplitOptions.RemoveEmptyEntries)
+            .Where(p => Path.GetFileName(p) is "System.Private.CoreLib.dll" or "System.Runtime.dll")
+            .Select(p => (MetadataReference)MetadataReference.CreateFromFile(p))
+            .ToArray();
+
+        CSharpCompilation compilation = CSharpCompilation.Create(
+            assemblyName: "Everapp.Generated.PreviewCheck",
+            syntaxTrees: trees,
+            references: references,
+            options: new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary));
+
+        using var peStream = new MemoryStream();
+        var emitResult = compilation.Emit(peStream);
+        var errors = emitResult.Diagnostics.Where(d => d.Severity == DiagnosticSeverity.Error).ToList();
+        if (emitResult.Success && errors.Count == 0)
+        {
+            Console.WriteLine("OK   generated C# compiles cleanly in-memory via Roslyn");
+            return 0;
+        }
+
+        Console.Error.WriteLine("FAIL generated C# failed in-memory Roslyn compilation:");
+        foreach (Diagnostic d in errors)
+        {
+            Console.Error.WriteLine($"     {d}");
+        }
+        return 1;
     }
 
     private static void PrintFirstDiff(string actual, string expected)

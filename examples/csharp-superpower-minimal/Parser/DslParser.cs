@@ -108,6 +108,41 @@ public static class DslParser
     public static DomainModel Parse(string source)
     {
         var tokens = Tokenizer.Tokenize(source);
-        return Document.Parse(tokens);
+        DomainModel model = Document.Parse(tokens);
+        Validate(model);
+        return model;
+    }
+
+    public static void Validate(DomainModel model)
+    {
+        var declaredStates = new HashSet<string>(StringComparer.Ordinal);
+        foreach (string state in model.States)
+        {
+            if (!declaredStates.Add(state))
+            {
+                throw new InvalidOperationException(
+                    $"Domain '{model.Name}' declares duplicate state '{state}'.");
+            }
+        }
+
+        var declaredActions = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        foreach (TransitionModel t in model.Transitions)
+        {
+            if (!declaredActions.Add(t.Action))
+            {
+                throw new InvalidOperationException(
+                    $"Domain '{model.Name}' declares duplicate transition action '{t.Action}'.");
+            }
+            if (!declaredStates.Contains(t.FromState))
+            {
+                throw new InvalidOperationException(
+                    $"Transition '{t.Action}' references undeclared source state '{t.FromState}'. Declared states: [{string.Join(", ", model.States)}].");
+            }
+            if (!declaredStates.Contains(t.ToState))
+            {
+                throw new InvalidOperationException(
+                    $"Transition '{t.Action}' references undeclared target state '{t.ToState}'. Declared states: [{string.Join(", ", model.States)}].");
+            }
+        }
     }
 }

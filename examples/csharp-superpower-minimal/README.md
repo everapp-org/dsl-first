@@ -28,8 +28,8 @@ domain Agent {
 }
 ```
 
-1. **Tokenize & parse (pure .NET).** `DslParser` defines the DSL grammar directly in C# using Superpower's two-stage `TokenizerBuilder` + `TokenListParser`, producing a typed `DomainModel` (with exact line/column error messages on invalid syntax) and requiring **only the .NET SDK — no Java/JDK required** even on locked-down corporate Windows machines.
-2. **Generate.** `MainGenerator` uses Roslyn's `SyntaxFactory` API (`NormalizeWhitespace(eol: "\n")`) to emit two deterministic, pure-LF C# files into `bin/generated-sources/dsl/Everapp/Generated/`: the `AgentState` enum and a sealed stateful `Agent` class with one guarded method per transition.
+1. **Tokenize, parse & validate (pure .NET).** `DslParser` defines the minimal 4-rule DSL grammar directly in C# using Superpower's two-stage `TokenizerBuilder` + `TokenListParser`, produces a typed `DomainModel` (with exact line/column syntax errors), and runs `Validate(model)` to refuse duplicate states, duplicate actions, or transitions referencing undeclared states — requiring **only the .NET SDK (no Java/JDK)** even on locked-down corporate Windows machines.
+2. **Generate & verify.** `MainGenerator` uses Roslyn's `SyntaxFactory` API (`NormalizeWhitespace(eol: "\n")`) to emit two deterministic, pure-LF C# files into `bin/generated-sources/dsl/Everapp/Generated/`: the `AgentState` enum and a sealed stateful `Agent` class with one guarded method per transition. Running `--verify-preview` checks freshness against `generated-preview/` *and* compiles the emitted C# in memory via Roslyn `CSharpCompilation` to verify 0 compiler errors without coupling the generator build to generated output.
 
 You wrote `domain.dsl`; both `.cs` files were *derived* — never hand-written, and regenerated whenever the DSL changes.
 
@@ -115,7 +115,9 @@ same commit so they don't drift. You can use the cross-platform `dotnet run` com
 
 See [`generated-preview/README.md`](generated-preview/README.md) for the full workflow.
 
-### Other pure-.NET options in this repo
+### Scope & other pure-.NET options in this repo
+
+This example intentionally implements the minimal 4-rule state-machine subset (`domain`, `states`, `transitions`, `transition`) for 1:1 readability alongside `java-antlr-minimal` and `clojure-edn-minimal`. `generated-preview/*.cs` are excluded from `DslGenerator.csproj` compilation so a broken model edit cannot break the generator itself; instead, `--verify-preview` compiles the emitted syntax trees in memory via Roslyn (`CSharpCompilation`) on every run and in CI.
 
 - **In-compiler Roslyn Source Generator:** [`../csharp-roslyn-sourcegen`](../csharp-roslyn-sourcegen/README.md) (`IIncrementalGenerator` — runs inside `csc` during `dotnet build` with zero external script)
 - **Data-hosted YAML + Roslyn AST gates:** [`../csharp-yaml-gates`](../csharp-yaml-gates/README.md) (10 declared gates + 15 planted failures)
