@@ -90,7 +90,7 @@ The DSL-First modeling languages (`KERNEL_DSL`, `BEHAVIOR_DSL`, `VERIFICATION_DS
 | Target Language | Status in Repo | Target Profile(s) in [`TARGET_DSL.md`](dsl_first_methodology/TARGET_DSL.md) | Binding(s) & Toolchain | Runnable Example(s) in [`examples/`](examples/) |
 |---|---|---|---|---|
 | **Java 21++ (17+)** | Target Profile + Runnable Examples | `java_21pp` | Grammar-hosted (`ANTLR 4` + `JavaPoet`) · Data-hosted (`SnakeYAML` + reflection + `JavacTask` AST gates) | [`java-antlr-minimal`](examples/java-antlr-minimal/README.md), [`java-yaml-gates`](examples/java-yaml-gates/README.md) |
-| **C# 13 / .NET 10** | Target Profiles (3 variants) + Runnable Examples | `csharp_13_core`, `csharp_13_qa`, `csharp_13_win_compiler` | Pure .NET (zero Java): `Superpower`/`Pidgin`/`Farkle` or pre-generated `ANTLR 4` runtime + Roslyn `SyntaxFactory` · In-compiler (`IIncrementalGenerator` + `CA1416` OS guards) · Data-hosted (`YamlDotNet` + reflection + Roslyn AST gates) | [`csharp-antlr-minimal`](examples/csharp-antlr-minimal/README.md), [`csharp-roslyn-sourcegen`](examples/csharp-roslyn-sourcegen/README.md), [`csharp-yaml-gates`](examples/csharp-yaml-gates/README.md) |
+| **C# 13 / .NET 10** | Target Profiles (3 variants) + Runnable Examples | `csharp_13_core`, `csharp_13_qa`, `csharp_13_win_compiler` | Pure .NET (zero Java): `Superpower`/`Pidgin`/`Farkle` + Roslyn `SyntaxFactory` · In-compiler (`IIncrementalGenerator` + `CA1416` OS guards) · Data-hosted (`YamlDotNet` + reflection + Roslyn AST gates) | [`csharp-superpower-minimal`](examples/csharp-superpower-minimal/README.md), [`csharp-roslyn-sourcegen`](examples/csharp-roslyn-sourcegen/README.md), [`csharp-yaml-gates`](examples/csharp-yaml-gates/README.md) |
 | **Python 3.12+** | Target Profile + Runnable Example | `python_312` | Data-hosted (`tomllib` + `importlib` + `ast` gates) · Cross-language `Lark` EBNF checker | [`python-toml-gates`](examples/python-toml-gates/README.md), [`tools/check_all_grammars.py`](tools/check_all_grammars.py) |
 | **Clojure** | Runnable Examples | *(Data-hosted EDN)* | Data-hosted (`EDN` + `malli` schema + multi-level runtime interpreters) | [`clojure-edn-minimal`](examples/clojure-edn-minimal/README.md), [`clojure-edn-contexts`](examples/clojure-edn-contexts/README.md) |
 | **Rust 1.96+** | Target Profile + Rosetta Stone | `rust_196` | `serde` / `schemars` / proc-macros + `cargo test` + `clippy -D warnings` | Specified in [`TARGET_DSL.md` §5.6](dsl_first_methodology/TARGET_DSL.md) |
@@ -157,7 +157,7 @@ You do not need all six files, and you do not need to read any of them. **Each f
 
 | you want to | copy this file | example that runs |
 |---|---|---|
-| build a new application from an idea or a specification | [`DSL_FIRST_METHODOLOGY_GUIDE.md`](dsl_first_methodology/DSL_FIRST_METHODOLOGY_GUIDE.md) + [`KERNEL_DSL.md`](dsl_first_methodology/KERNEL_DSL.md) | [`java-antlr-minimal`](examples/java-antlr-minimal/README.md), [`csharp-antlr-minimal`](examples/csharp-antlr-minimal/README.md), [`csharp-roslyn-sourcegen`](examples/csharp-roslyn-sourcegen/README.md), [`clojure-edn-minimal`](examples/clojure-edn-minimal/README.md) |
+| build a new application from an idea or a specification | [`DSL_FIRST_METHODOLOGY_GUIDE.md`](dsl_first_methodology/DSL_FIRST_METHODOLOGY_GUIDE.md) + [`KERNEL_DSL.md`](dsl_first_methodology/KERNEL_DSL.md) | [`java-antlr-minimal`](examples/java-antlr-minimal/README.md), [`csharp-superpower-minimal`](examples/csharp-superpower-minimal/README.md), [`csharp-roslyn-sourcegen`](examples/csharp-roslyn-sourcegen/README.md), [`clojure-edn-minimal`](examples/clojure-edn-minimal/README.md) |
 | get a short, readable model of a legacy codebase | [`KERNEL_DSL.md`](dsl_first_methodology/KERNEL_DSL.md) | — |
 | model a step-by-step procedure, with its failure handling | [`BEHAVIOR_DSL.md`](dsl_first_methodology/BEHAVIOR_DSL.md) | — |
 | get documentation where each claim shows PASS or FAIL | [`VERIFICATION_DSL.md`](dsl_first_methodology/VERIFICATION_DSL.md) | — |
@@ -191,7 +191,7 @@ dsl-first/
 ├── tools/                          # for contributors only: EBNF grammar gates for all five DSL specs
 └── examples/                       # runnable examples — from minimal to advanced
     ├── java-antlr-minimal/         # Java: the model is a text file; the code is generated from it
-    ├── csharp-antlr-minimal/       # C# / .NET: the model is a text file; C# is generated via Roslyn
+    ├── csharp-superpower-minimal/  # C# / .NET: pure-.NET Superpower parser + Roslyn codegen (zero Java)
     ├── csharp-roslyn-sourcegen/    # C# / .NET: in-compiler Roslyn IIncrementalGenerator + Windows/Unix OS guards
     ├── clojure-edn-minimal/        # Clojure: the model is plain data; nothing is generated
     ├── clojure-edn-contexts/       # Clojure advanced: multi-level interpreters, composition, status-gated wiring
@@ -219,7 +219,7 @@ dsl-first/
 ### Examples (`examples/`) — from minimal to advanced, all runnable
 
 * [`java-antlr-minimal`](examples/java-antlr-minimal/README.md) — **Java**: the model is a small text file with its own syntax; a parser reads it and the Java code is generated from it. The generated code is committed, so you can read it without building anything.
-* [`csharp-antlr-minimal`](examples/csharp-antlr-minimal/README.md) — **C# / .NET**: the same text DSL parsed by ANTLR 4 on modern .NET, with C# code derived via Roslyn (`SyntaxFactory`). The generated `.cs` files are committed, so you can read them without building anything.
+* [`csharp-superpower-minimal`](examples/csharp-superpower-minimal/README.md) — **C# / .NET (zero Java)**: the same text DSL parsed natively in C# via **Superpower**, with C# code derived via Roslyn (`SyntaxFactory`). The generated `.cs` files are committed, so you can read them without building anything.
 * [`csharp-roslyn-sourcegen`](examples/csharp-roslyn-sourcegen/README.md) — **C# / .NET, compile-time Roslyn Source Generator**: `KernelDslIncrementalGenerator` (`IIncrementalGenerator`) reads `<AdditionalFiles Include="model/domain.dsl" />` inside `csc` during `dotnet build`, emits partial C# domain types via Roslyn `SyntaxFactory`, and demonstrates `[SupportedOSPlatform("windows")]` (`CA1416`) for Windows-first + Linux/macOS portability.
 * [`clojure-edn-minimal`](examples/clojure-edn-minimal/README.md) — **Clojure**: the model is plain structured data; the program checks it against a schema and runs it directly. Nothing is generated.
 * [`clojure-edn-contexts`](examples/clojure-edn-contexts/README.md) — **Clojure advanced**: multi-level interpretation, `requiring-resolve` dispatch, status-gated wiring, and composition/leasing. Demonstrates techniques extracted from a production codebase, with zero project-specific dependencies.

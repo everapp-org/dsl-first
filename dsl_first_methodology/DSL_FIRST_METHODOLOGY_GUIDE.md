@@ -258,7 +258,7 @@ In a **data-hosted** binding the shared toolchain is one **schema registry + loa
 
 DSL-First is paradigm-agnostic. The metamodel — `Domain / Level / Model / State / Transition` — is the same everywhere; only the **carrier** of the DSL and the **mechanism** of derivation change with the host language. There are two bindings.
 
-**Grammar-hosted** (Java, C#, Go, and most non-Lisp languages). The DSL is a text file with a concrete syntax defined by a grammar (ANTLR `.g4`, a PEG, …). A parser turns it into an AST / semantic model, and a generator emits source text (JavaPoet, Roslyn, etc.). → Worked examples: [Java + ANTLR](../examples/java-antlr-minimal/README.md), [C# / .NET + ANTLR + Roslyn](../examples/csharp-antlr-minimal/README.md).
+**Grammar-hosted** (Java, C#, Go, and most non-Lisp languages). The DSL is a text file with a concrete syntax defined by a grammar (ANTLR `.g4`, a PEG, or a native parser combinator library such as Superpower / Pidgin). A parser turns it into an AST / semantic model, and a generator emits source text (JavaPoet, Roslyn, etc.). → Worked examples: [Java + ANTLR](../examples/java-antlr-minimal/README.md), [C# / .NET + Superpower + Roslyn](../examples/csharp-superpower-minimal/README.md).
 
 **Data-hosted** (Clojure, Lisp, and other homoiconic languages). The DSL *is data* (EDN, maps). There is no grammar and no parser: you read the data, validate it against a **schema** (malli, `clojure.spec`), then derive by **interpreting** the data at runtime or **macro-expanding** it at compile time. No text-generation step. → Worked example: [Clojure (data, not grammar)](../examples/clojure-edn-minimal/README.md).
 
@@ -1220,13 +1220,12 @@ How derivation hooks into your build depends on the binding. **Grammar-hosted** 
 For `.NET` repositories (especially corporate Windows developer machines where Java is not installed), keep the build **100% pure .NET**:
 
 - **Preferred (zero external script):** package the pipeline as a Roslyn incremental source generator (`IIncrementalGenerator`) with `<AdditionalFiles Include="model/domain.dsl" />` so the C# compiler derives types in-process during `dotnet build` — see [`examples/csharp-roslyn-sourcegen`](../examples/csharp-roslyn-sourcegen/README.md).
-- **Standalone CLI generator:** use a native .NET parser library (**Superpower**, **Pidgin**, **Parlot**, or **Farkle**) or a pre-generated `Antlr4.Runtime.Standard` parser (avoiding Java-dependent `Antlr4BuildTasks` during everyday `dotnet build`) plus Roslyn (`Microsoft.CodeAnalysis.CSharp`):
+- **Standalone CLI generator:** use a native .NET parser library (**Superpower**, **Pidgin**, **Parlot**, or **Farkle** — zero Java, NuGet-only) plus Roslyn (`Microsoft.CodeAnalysis.CSharp`) — see [`examples/csharp-superpower-minimal`](../examples/csharp-superpower-minimal/README.md):
 
 ```xml
 <ItemGroup>
-  <!-- Pure .NET: native parser library (e.g. Superpower / Pidgin / Farkle)
-       or pre-generated ANTLR 4 C# parser + Antlr4.Runtime.Standard (zero Java at build time) -->
-  <PackageReference Include="Antlr4.Runtime.Standard" Version="4.13.1" />
+  <!-- 100% pure .NET: native parser library (Superpower / Pidgin / Parlot / Farkle) + Roslyn -->
+  <PackageReference Include="Superpower" Version="3.2.1" />
   <PackageReference Include="Microsoft.CodeAnalysis.CSharp" Version="5.0.0" />
 </ItemGroup>
 
@@ -1626,7 +1625,7 @@ The full reference implementations — ANTLR grammar (`*.g4`), semantic model
 (records), extractor (parse tree → semantic model), generators (semantic model →
 JavaPoet or Roslyn source), and the generated domain classes — live in
 [`examples/java-antlr-minimal`](../examples/java-antlr-minimal) and
-[`examples/csharp-antlr-minimal`](../examples/csharp-antlr-minimal). Rather than reproduce
+[`examples/csharp-superpower-minimal`](../examples/csharp-superpower-minimal). Rather than reproduce
 ~300 lines of host code here, the pipeline is five stages:
 
 1. **Grammar** (`*.g4`) defines the concrete syntax; ANTLR produces the parser.
@@ -1742,7 +1741,7 @@ See [`TARGET_DSL.md` §1.1 & §5](TARGET_DSL.md) for the complete Target Profile
 | Language | Status & Target Profile (`TARGET_DSL.md`) | Carrier + validation | Derivation & Gates | Runnable Examples in `examples/` |
 |----------|-------------------------------------------|----------------------|--------------------|----------------------------------|
 | **Java 21++ (17+)** | `java_21pp` (§5.2) | text DSL · ANTLR 4 — or YAML/JSON data · SnakeYAML, Jackson | JavaPoet — or reflection + `JavacTask` AST gates + JSpecify/NullAway | [`java-antlr-minimal`](../examples/java-antlr-minimal/README.md), [`java-yaml-gates`](../examples/java-yaml-gates/README.md) |
-| **C# 13 / .NET 10** | `csharp_13_core`, `csharp_13_qa`, `csharp_13_win_compiler` (§5.3) | Pure .NET (zero Java): text DSL · `Superpower`/`Pidgin`/`Farkle`, pre-generated `Antlr4.Runtime.Standard`, Roslyn `AdditionalFiles` — or YAML/JSON data · `YamlDotNet`, `System.Text.Json` | Roslyn `SyntaxFactory`, `IIncrementalGenerator` (`CA1416`) — or reflection + Roslyn `CSharpSyntaxTree.ParseText` gates | [`csharp-antlr-minimal`](../examples/csharp-antlr-minimal/README.md), [`csharp-roslyn-sourcegen`](../examples/csharp-roslyn-sourcegen/README.md), [`csharp-yaml-gates`](../examples/csharp-yaml-gates/README.md) |
+| **C# 13 / .NET 10** | `csharp_13_core`, `csharp_13_qa`, `csharp_13_win_compiler` (§5.3) | Pure .NET (zero Java): text DSL · `Superpower`/`Pidgin`/`Parlot`/`Farkle`, Roslyn `AdditionalFiles` — or YAML/JSON data · `YamlDotNet`, `System.Text.Json` | Roslyn `SyntaxFactory`, `IIncrementalGenerator` (`CA1416`) — or reflection + Roslyn `CSharpSyntaxTree.ParseText` gates | [`csharp-superpower-minimal`](../examples/csharp-superpower-minimal/README.md), [`csharp-roslyn-sourcegen`](../examples/csharp-roslyn-sourcegen/README.md), [`csharp-yaml-gates`](../examples/csharp-yaml-gates/README.md) |
 | **Python 3.12+** | `python_312` (§5.1) | text DSL · Lark, ANTLR 4 — or TOML/JSON data · `tomllib`, dataclasses | `ast` / template emitter — or `importlib` + `ast.walk` gates + `mypy --strict` | [`python-toml-gates`](../examples/python-toml-gates/README.md), [`tools/check_all_grammars.py`](../tools/check_all_grammars.py) |
 | **Clojure / Lisp** | *(Data-hosted EDN)* | **EDN data · malli, clojure.spec (no parser)** | **interpretation, or macros** | [`clojure-edn-minimal`](../examples/clojure-edn-minimal/README.md), [`clojure-edn-contexts`](../examples/clojure-edn-contexts/README.md) |
 | **Rust 1.96+** | `rust_196` (§5.6) | text DSL · pest, nom — or YAML/JSON data · `serde`, `schemars` | Rust emitter, `quote` / proc-macros + `cargo test` + `clippy -D warnings` | Specified in [`TARGET_DSL.md` §5.6](TARGET_DSL.md) |

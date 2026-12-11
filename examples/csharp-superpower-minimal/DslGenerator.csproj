@@ -5,14 +5,13 @@
     <TargetFramework>net10.0</TargetFramework>
     <ImplicitUsings>enable</ImplicitUsings>
     <Nullable>enable</Nullable>
+    <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
     <RootNamespace>Everapp</RootNamespace>
-    <!-- ANTLR-generated lexer/parser emit [CLSCompliant(false)] without an assembly-level CLSCompliant attribute -->
-    <NoWarn>$(NoWarn);CS3021</NoWarn>
   </PropertyGroup>
 
   <ItemGroup>
-    <!-- Pure-.NET ANTLR 4 runtime (no Java / Antlr4BuildTasks required to build or run) -->
-    <PackageReference Include="Antlr4.Runtime.Standard" Version="4.13.1" />
+    <!-- Pure-.NET lexer & parser combinator library (zero Java, zero external build tools) -->
+    <PackageReference Include="Superpower" Version="3.2.1" />
     <!-- Roslyn for C# Syntax Tree Construction and Code Generation -->
     <PackageReference Include="Microsoft.CodeAnalysis.CSharp" Version="5.0.0" />
   </ItemGroup>

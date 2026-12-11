@@ -1,5 +1,5 @@
 using System.Text;
-using Antlr4.Runtime;
+using Everapp.Parser;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp;
 using Microsoft.CodeAnalysis.CSharp.Syntax;
@@ -10,7 +10,8 @@ namespace Everapp.Generator;
 /// <summary>
 /// Derives C# from a Kernel-DSL model: a state enum AND a stateful domain class
 /// whose guarded transition methods come straight from the DSL's transition table.
-/// An ~8-line model expands into two ready-to-compile source files via Roslyn.
+/// An ~8-line model expands into two ready-to-compile source files via Superpower + Roslyn
+/// (100% pure .NET — zero Java, zero external build tools).
 ///
 /// CLI modes:
 ///   dotnet run                       # generate into bin/generated-sources/dsl/Everapp/Generated/
@@ -29,22 +30,20 @@ public static class MainGenerator
         bool verifyPreview = args.Any(a => a is "--verify-preview");
         bool updatePreview = args.Any(a => a is "--update-preview" or "--update");
 
-        // 1. Parse the DSL into an AST.
-        ICharStream input = CharStreams.fromPath(Path.Combine("Resources", "domain.dsl"));
-        var lexer = new MyDSLLexer(input);
-        var parser = new MyDSLParser(new CommonTokenStream(lexer));
-        MyDSLParser.DomainContext domain = parser.domain();
+        // 1. Parse the DSL into a typed semantic model using Superpower (pure .NET).
+        string source = File.ReadAllText(Path.Combine("Resources", "domain.dsl"), Encoding.UTF8);
+        DomainModel domain = DslParser.Parse(source);
 
-        string domainName = domain.ID().GetText();              // "Agent"
-        string enumName = $"{domainName}State";                 // "AgentState"
-        string initialState = domain.states().ID(0).GetText();  // first declared state
+        string domainName = domain.Name;             // "Agent"
+        string enumName = $"{domainName}State";      // "AgentState"
+        string initialState = domain.States[0];      // first declared state
 
         string outputDir = Path.Combine("bin", "generated-sources", "dsl", "Everapp", "Generated");
         Directory.CreateDirectory(outputDir);
 
         // 2. Derive the state enum via Roslyn SyntaxFactory.
-        EnumMemberDeclarationSyntax[] enumMembers = domain.states().ID()
-            .Select(id => EnumMemberDeclaration(Identifier(id.GetText())))
+        EnumMemberDeclarationSyntax[] enumMembers = domain.States
+            .Select(state => EnumMemberDeclaration(Identifier(state)))
             .ToArray();
 
         EnumDeclarationSyntax enumDecl = EnumDeclaration(enumName)
@@ -56,20 +55,16 @@ public static class MainGenerator
             $"public {enumName} State {{ get; private set; }} = {enumName}.{initialState};")!;
 
         var transitionMethods = new List<MemberDeclarationSyntax>();
-        foreach (MyDSLParser.TransitionContext t in domain.transitions().transition())
+        foreach (TransitionModel t in domain.Transitions)
         {
-            string action = t.actionName().GetText();
-            string methodName = ToPascalCase(action);
-            string from = t.fromState().GetText();
-            string to = t.toState().GetText();
-
+            string methodName = ToPascalCase(t.Action);
             MethodDeclarationSyntax method = MethodDeclaration(
                     PredefinedType(Token(SyntaxKind.VoidKeyword)),
                     Identifier(methodName))
                 .AddModifiers(Token(SyntaxKind.PublicKeyword))
                 .WithBody(Block(
-                    ParseStatement($"Require(State == {enumName}.{from}, \"{action}\");"),
-                    ParseStatement($"State = {enumName}.{to};")));
+                    ParseStatement($"Require(State == {enumName}.{t.FromState}, \"{t.Action}\");"),
+                    ParseStatement($"State = {enumName}.{t.ToState};")));
 
             transitionMethods.Add(method);
         }

@@ -1428,7 +1428,7 @@ rule CancellationWindow {
 | **Clojure** | EDN + malli schemas | Cucumber-clj or custom | clojure.test | Allure |
 | **JavaScript** | PEG.js / ts-morph | Cucumber.js | Jest | Allure |
 | **Python** | ANTLR, Lark | Behave, pytest-bdd | pytest | Allure |
-| **C#/.NET** | Superpower, Pidgin, Farkle, or pre-generated ANTLR (zero Java) | NUnit 4 / xUnit / Reqnroll | FluentAssertions / Assert.Multiple | Allure |
+| **C#/.NET** | Superpower, Pidgin, Parlot, or Farkle (pure .NET, zero Java) | NUnit 4 / xUnit / Reqnroll | FluentAssertions / Assert.Multiple | Allure |
 | **Go** | ANTLR, PEG | Godog | testify | Allure |
 
 > **Clojure note:** In the data-hosted binding, there is no parser — the model is EDN data read directly by an interpreter. See the [clojure-edn-minimal](../examples/clojure-edn-minimal/README.md) and [clojure-edn-contexts](../examples/clojure-edn-contexts/README.md) examples.
@@ -1562,7 +1562,7 @@ test-automation/
 └── README.md
 ```
 
-> **Windows & .NET note:** Do **not** generate bash-only `./scripts/*.sh` wrappers in Windows or `.NET` repositories. Expose generation, gates, planted-failure verification, and living-docs derivation directly via `dotnet test` / `dotnet run --project ... -- <command>` (as in [`examples/csharp-yaml-gates`](../examples/csharp-yaml-gates/README.md) and [`examples/csharp-antlr-minimal`](../examples/csharp-antlr-minimal/README.md)), optionally paired with thin `.ps1` + `.sh` wrappers when developers run scripts manually.
+> **Windows & .NET note:** Do **not** generate bash-only `./scripts/*.sh` wrappers in Windows or `.NET` repositories. Expose generation, gates, planted-failure verification, and living-docs derivation directly via `dotnet test` / `dotnet run --project ... -- <command>` (as in [`examples/csharp-yaml-gates`](../examples/csharp-yaml-gates/README.md) and [`examples/csharp-superpower-minimal`](../examples/csharp-superpower-minimal/README.md)), optionally paired with thin `.ps1` + `.sh` wrappers when developers run scripts manually.
 
 ### 12.3 Sample CI/CD Integration
 

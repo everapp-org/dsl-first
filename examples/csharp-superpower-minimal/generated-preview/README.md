@@ -1,7 +1,7 @@
 # Generated preview
 
 These two files are **committed copies of what the build generates** — checked in
-so you can read the output without installing the .NET SDK, ANTLR, and Roslyn.
+so you can read the output without installing the .NET SDK, Superpower, and Roslyn.
 
 | File | Derived from |
 |------|--------------|

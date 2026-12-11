@@ -36,17 +36,17 @@ jobs:
           dotnet-version: |
             8.0.x
             10.0.x
-      - name: Verify csharp-antlr-minimal (cross-platform CLI)
-        working-directory: examples/csharp-antlr-minimal
+      - name: Verify csharp-superpower-minimal (cross-platform CLI)
+        working-directory: examples/csharp-superpower-minimal
         run: dotnet run -- --verify-preview
-      - name: Verify csharp-antlr-minimal wrapper (Linux bash)
+      - name: Verify csharp-superpower-minimal wrapper (Linux bash)
         if: runner.os == 'Linux'
-        working-directory: examples/csharp-antlr-minimal
+        working-directory: examples/csharp-superpower-minimal
         run: ./verify-generated-preview.sh
-      - name: Verify csharp-antlr-minimal wrapper (Windows PowerShell)
+      - name: Verify csharp-superpower-minimal wrapper (Windows PowerShell)
         if: runner.os == 'Windows'
         shell: pwsh
-        working-directory: examples/csharp-antlr-minimal
+        working-directory: examples/csharp-superpower-minimal
         run: ./verify-generated-preview.ps1
       - name: Verify csharp-yaml-gates
         working-directory: examples/csharp-yaml-gates
