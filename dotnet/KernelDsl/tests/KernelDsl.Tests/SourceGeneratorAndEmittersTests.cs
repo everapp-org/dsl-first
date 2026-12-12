@@ -240,4 +240,79 @@ public sealed class SourceGeneratorAndEmittersTests
             }
         }
     }
+
+    [Fact]
+    public void PascalCaseCollisionsInStatesTriggersGuardsActionsEventsModelsAndServicesCompileCleanly()
+    {
+        const string collidingDsl = """
+            domain D {
+                level domain {
+                    model foo_bar {
+                        states { foo_bar, fooBar, FooBar }
+                        initial foo_bar
+                        transitions {
+                            foo_bar -> fooBar on go_now
+                                if check_ok
+                                emits item_done
+                                do run_step
+                            fooBar -> FooBar on goNow
+                                if checkOk
+                                emits itemDone
+                                do runStep
+                        }
+                    }
+                    model fooBar {
+                        states { alpha_one, alphaOne }
+                        initial alpha_one
+                        transitions {
+                            alpha_one -> alphaOne on move
+                        }
+                    }
+                    service order_svc {
+                        operation run_job status not-built reason "Pending."
+                        operation runJob status not-built reason "Also pending."
+                    }
+                    service orderSvc {
+                        operation ping
+                    }
+                }
+            }
+            """;
+
+        CompilationResult compiled = KernelDslParser.Compile(collidingDsl, "colliding.dsl");
+        Assert.True(compiled.Success, string.Join("\n", compiled.Diagnostics.Select(d => d.FormatMsBuild())));
+
+        var codeArtifacts = CSharpCodeEmitter.Emit(compiled.Document!);
+        var xunitArtifacts = TestSuiteEmitter.Emit(compiled.Document!, TestFrameworkKind.XUnit);
+
+        // All emitted file names must be distinct even on case-insensitive filesystems (Windows NTFS / Roslyn AddSource).
+        var uniqueFileNames = new HashSet<string>(codeArtifacts.Select(a => a.FileName), StringComparer.OrdinalIgnoreCase);
+        Assert.Equal(codeArtifacts.Count, uniqueFileNames.Count);
+
+        // Compile generated C# code + generated xUnit tests together via Roslyn — must succeed with 0 CS0102/CS0111 errors.
+        var trees = codeArtifacts.Concat(xunitArtifacts)
+            .Select(a => CSharpSyntaxTree.ParseText(a.Content, path: a.FileName))
+            .ToArray();
+        var compilation = CSharpCompilation.Create(
+            "CollisionCompileCheck",
+            trees,
+            GetCoreMetadataReferences(),
+            new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary));
+        using var ms = new MemoryStream();
+        var emit = compilation.Emit(ms);
+        Assert.True(emit.Success, string.Join("\n", emit.Diagnostics.Where(d => d.Severity == DiagnosticSeverity.Error)));
+
+        // Also run through Roslyn IIncrementalGenerator directly to verify 0 diagnostics & unique hintNames.
+        GeneratorDriver driver = CSharpGeneratorDriver.Create(
+            generators: new[] { new KernelDslIncrementalGenerator().AsSourceGenerator() },
+            additionalTexts: new AdditionalText[] { new InMemoryAdditionalText("colliding.dsl", collidingDsl) });
+        var baseComp = CSharpCompilation.Create(
+            "CollisionGenCheck",
+            Array.Empty<SyntaxTree>(),
+            GetCoreMetadataReferences(),
+            new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary));
+        driver.RunGeneratorsAndUpdateCompilation(baseComp, out Compilation outputComp, out ImmutableArray<Diagnostic> genDiags);
+        Assert.Empty(genDiags);
+        Assert.Empty(outputComp.GetDiagnostics().Where(d => d.Severity == DiagnosticSeverity.Error));
+    }
 }

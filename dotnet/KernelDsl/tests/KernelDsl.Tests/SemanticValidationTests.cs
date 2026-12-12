@@ -221,6 +221,71 @@ public sealed class SemanticValidationTests
             """);
 
     [Fact]
+    public void KDSL028_RefusesAmbiguousDuplicateOperationInSameService()
+    {
+        CompilationResult result = KernelDslParser.Compile("""
+            domain D {
+              level l {
+                service S {
+                  operation list returns (id: Int)
+                  operation list returns (id: Int)
+                  operation use(id: Int)
+                }
+              }
+              wiring w {
+                from S.list.id
+                to S.use.id
+              }
+            }
+            """, "dupop.dsl");
+        Assert.False(result.Success);
+        Assert.Contains(result.Diagnostics, d => d.Id == DiagnosticIds.UnresolvedWiringEndpoint && d.Message.Contains("ambiguous", StringComparison.OrdinalIgnoreCase));
+    }
+
+    [Fact]
+    public void KDSL028_RefusesAmbiguousDuplicateServiceAcrossLevels()
+    {
+        CompilationResult result = KernelDslParser.Compile("""
+            domain D {
+              level a {
+                service S {
+                  operation list returns (id: Int)
+                }
+              }
+              level b {
+                service S {
+                  operation list returns (id: Int)
+                  operation use(id: Int)
+                }
+              }
+              wiring w {
+                from S.list.id
+                to S.use.id
+              }
+            }
+            """, "dupsvc.dsl");
+        Assert.False(result.Success);
+        Assert.Contains(result.Diagnostics, d => d.Id == DiagnosticIds.UnresolvedWiringEndpoint && d.Message.Contains("ambiguous", StringComparison.OrdinalIgnoreCase));
+    }
+
+    [Fact]
+    public void KDSL029_RefusesDuplicateWiringFieldOrParameter() =>
+        AssertRuleFires(DiagnosticIds.MissingWiringField, """
+            domain D {
+              level l {
+                service S {
+                  operation list returns (id: Int, id: Int)
+                  operation use(id: Int)
+                }
+              }
+              wiring w {
+                from S.list.id
+                to S.use.id
+              }
+            }
+            """);
+
+    [Fact]
     public void KDSL029_RefusesMissingWiringReturnFieldOrParameter() =>
         AssertRuleFires(DiagnosticIds.MissingWiringField, """
             domain D {

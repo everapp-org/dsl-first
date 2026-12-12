@@ -26,7 +26,7 @@ public static class KernelDslValidator
 
     private static void ValidateDomain(DomainDecl domain, ImmutableArray<KernelDiagnostic>.Builder diagnostics)
     {
-        var servicesByName = new Dictionary<string, ServiceDecl>(StringComparer.Ordinal);
+        var allServices = new List<ServiceDecl>();
         foreach (LevelDecl level in domain.Levels)
         {
             foreach (ModelDecl model in level.Models)
@@ -35,12 +35,12 @@ public static class KernelDslValidator
             }
             foreach (ServiceDecl service in level.Services)
             {
-                servicesByName[service.Name] = service;
+                allServices.Add(service);
                 ValidateService(service, diagnostics);
             }
         }
 
-        ValidateWirings(domain, servicesByName, diagnostics);
+        ValidateWirings(domain, allServices, diagnostics);
     }
 
     private static void ValidateModel(ModelDecl model, ImmutableArray<KernelDiagnostic>.Builder diagnostics)
@@ -318,7 +318,7 @@ public static class KernelDslValidator
 
     private static void ValidateWirings(
         DomainDecl domain,
-        Dictionary<string, ServiceDecl> servicesByName,
+        List<ServiceDecl> services,
         ImmutableArray<KernelDiagnostic>.Builder diagnostics)
     {
         var seenWiringNames = new HashSet<string>(StringComparer.Ordinal);
@@ -332,22 +332,46 @@ public static class KernelDslValidator
                     wiring.NameSpan));
             }
 
-            OperationDecl? fromOp = ResolveOperation(servicesByName, wiring.From);
-            if (fromOp is null)
+            List<OperationDecl> fromMatches = ResolveOperations(services, wiring.From);
+            OperationDecl? fromOp = null;
+            if (fromMatches.Count == 0)
             {
                 diagnostics.Add(Error(
                     DiagnosticIds.UnresolvedWiringEndpoint,
                     $"Wiring '{wiring.Name}' 'from' endpoint '{wiring.From.ServiceName}.{wiring.From.OperationName}' does not resolve to an operation in domain '{domain.Name}'.",
                     wiring.From.Span));
             }
+            else if (fromMatches.Count > 1)
+            {
+                diagnostics.Add(Error(
+                    DiagnosticIds.UnresolvedWiringEndpoint,
+                    $"Wiring '{wiring.Name}' 'from' endpoint '{wiring.From.ServiceName}.{wiring.From.OperationName}' is ambiguous: resolves to {fromMatches.Count} operations in domain '{domain.Name}', expected exactly one.",
+                    wiring.From.Span));
+            }
+            else
+            {
+                fromOp = fromMatches[0];
+            }
 
-            OperationDecl? toOp = ResolveOperation(servicesByName, wiring.To);
-            if (toOp is null)
+            List<OperationDecl> toMatches = ResolveOperations(services, wiring.To);
+            OperationDecl? toOp = null;
+            if (toMatches.Count == 0)
             {
                 diagnostics.Add(Error(
                     DiagnosticIds.UnresolvedWiringEndpoint,
                     $"Wiring '{wiring.Name}' 'to' endpoint '{wiring.To.ServiceName}.{wiring.To.OperationName}' does not resolve to an operation in domain '{domain.Name}'.",
                     wiring.To.Span));
+            }
+            else if (toMatches.Count > 1)
+            {
+                diagnostics.Add(Error(
+                    DiagnosticIds.UnresolvedWiringEndpoint,
+                    $"Wiring '{wiring.Name}' 'to' endpoint '{wiring.To.ServiceName}.{wiring.To.OperationName}' is ambiguous: resolves to {toMatches.Count} operations in domain '{domain.Name}', expected exactly one.",
+                    wiring.To.Span));
+            }
+            else
+            {
+                toOp = toMatches[0];
             }
 
             if (fromOp is null || toOp is null)
@@ -355,22 +379,48 @@ public static class KernelDslValidator
                 continue;
             }
 
-            TypedParamDecl? fromField = fromOp.Returns?.Fields.FirstOrDefault(f => f.Name == wiring.From.FieldName);
-            if (fromOp.Returns is null || fromField is null)
+            List<TypedParamDecl> fromFields = fromOp.Returns is null
+                ? new List<TypedParamDecl>()
+                : fromOp.Returns.Fields.Where(f => f.Name == wiring.From.FieldName).ToList();
+            TypedParamDecl? fromField = null;
+            if (fromFields.Count == 0)
             {
                 diagnostics.Add(Error(
                     DiagnosticIds.MissingWiringField,
                     $"Wiring '{wiring.Name}': source operation '{wiring.From.ServiceName}.{wiring.From.OperationName}' does not declare return field '{wiring.From.FieldName}'.",
                     wiring.From.Span));
             }
+            else if (fromFields.Count > 1)
+            {
+                diagnostics.Add(Error(
+                    DiagnosticIds.MissingWiringField,
+                    $"Wiring '{wiring.Name}': source operation '{wiring.From.ServiceName}.{wiring.From.OperationName}' declares return field '{wiring.From.FieldName}' {fromFields.Count} times, expected exactly once.",
+                    wiring.From.Span));
+            }
+            else
+            {
+                fromField = fromFields[0];
+            }
 
-            TypedParamDecl? toParam = toOp.Parameters.FirstOrDefault(p => p.Name == wiring.To.FieldName);
-            if (toParam is null)
+            List<TypedParamDecl> toParams = toOp.Parameters.Where(p => p.Name == wiring.To.FieldName).ToList();
+            TypedParamDecl? toParam = null;
+            if (toParams.Count == 0)
             {
                 diagnostics.Add(Error(
                     DiagnosticIds.MissingWiringField,
                     $"Wiring '{wiring.Name}': target operation '{wiring.To.ServiceName}.{wiring.To.OperationName}' does not declare parameter '{wiring.To.FieldName}'.",
                     wiring.To.Span));
+            }
+            else if (toParams.Count > 1)
+            {
+                diagnostics.Add(Error(
+                    DiagnosticIds.MissingWiringField,
+                    $"Wiring '{wiring.Name}': target operation '{wiring.To.ServiceName}.{wiring.To.OperationName}' declares parameter '{wiring.To.FieldName}' {toParams.Count} times, expected exactly once.",
+                    wiring.To.Span));
+            }
+            else
+            {
+                toParam = toParams[0];
             }
 
             if (fromField is null || toParam is null)
@@ -395,13 +445,24 @@ public static class KernelDslValidator
         }
     }
 
-    private static OperationDecl? ResolveOperation(Dictionary<string, ServiceDecl> services, EndpointRef endpoint)
+    private static List<OperationDecl> ResolveOperations(List<ServiceDecl> services, EndpointRef endpoint)
     {
-        if (!services.TryGetValue(endpoint.ServiceName, out ServiceDecl? service))
+        var matches = new List<OperationDecl>();
+        foreach (ServiceDecl service in services)
         {
-            return null;
+            if (!string.Equals(service.Name, endpoint.ServiceName, StringComparison.Ordinal))
+            {
+                continue;
+            }
+            foreach (OperationDecl op in service.Operations)
+            {
+                if (string.Equals(op.Name, endpoint.OperationName, StringComparison.Ordinal))
+                {
+                    matches.Add(op);
+                }
+            }
         }
-        return service.Operations.FirstOrDefault(o => o.Name == endpoint.OperationName);
+        return matches;
     }
 
     internal static bool IsOptionalType(string typeText)

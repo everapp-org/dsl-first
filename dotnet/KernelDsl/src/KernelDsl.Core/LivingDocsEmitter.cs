@@ -15,14 +15,16 @@ public static class LivingDocsEmitter
     public static IReadOnlyList<GeneratedArtifact> Emit(KernelDocument document)
     {
         var artifacts = new List<GeneratedArtifact>();
+        var domainFiles = NamingHelpers.BuildUniqueIdentifierMap(document.Domains.Select(d => d.Name));
         foreach (DomainDecl domain in document.Domains)
         {
-            artifacts.Add(EmitDomainDoc(domain, document.FilePath));
+            string fileStem = NamingHelpers.StripLeadingAt(domainFiles[domain.Name]);
+            artifacts.Add(EmitDomainDoc(domain, fileStem, document.FilePath));
         }
         return artifacts;
     }
 
-    private static GeneratedArtifact EmitDomainDoc(DomainDecl domain, string sourcePath)
+    private static GeneratedArtifact EmitDomainDoc(DomainDecl domain, string fileStem, string sourcePath)
     {
         var sb = new StringBuilder();
         sb.Append($"<!-- GENERATED from {sourcePath} by KernelDsl LivingDocsEmitter. Do not edit. -->\n\n");
@@ -89,7 +91,7 @@ public static class LivingDocsEmitter
             sb.Append('\n');
         }
 
-        return new GeneratedArtifact($"{domain.Name}.md", sb.ToString());
+        return new GeneratedArtifact($"{fileStem}.md", sb.ToString());
     }
 
     private static void AppendModelSection(StringBuilder sb, ModelDecl model)

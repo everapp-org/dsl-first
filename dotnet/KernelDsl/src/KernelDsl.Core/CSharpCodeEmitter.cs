@@ -11,7 +11,7 @@ namespace Everapp.KernelDsl;
 #endif
 
 /// <summary>
-/// Emits deterministic, pure-LF C# 13 source files from a validated Kernel DSL v1.3
+/// Emits deterministic, pure-LF, collision-free C# 13 source files from a validated Kernel DSL v1.3
 /// <see cref="KernelDocument"/> using Roslyn <c>SyntaxFactory</c> and <c>NormalizeWhitespace(eol: "\n")</c>.
 /// </summary>
 public static class CSharpCodeEmitter
@@ -19,12 +19,16 @@ public static class CSharpCodeEmitter
     public static IReadOnlyList<GeneratedArtifact> Emit(KernelDocument document, EmitOptions? options = null)
     {
         var artifacts = new List<GeneratedArtifact>();
+        DocumentNameMap docNames = DocumentNameMap.Build(document, options);
 
         foreach (DomainDecl domain in document.Domains)
         {
-            string ns = NamingHelpers.ResolveDomainNamespace(domain, options);
-            var emittedEventNames = new HashSet<string>(StringComparer.Ordinal);
-            var domainEvents = new List<(string EventName, string EnumName)>();
+            DomainNameMap domainNames = docNames.ForDomain(domain);
+            string ns = domainNames.Namespace;
+            string domainFilePrefix = NamingHelpers.StripLeadingAt(domainNames.DomainName);
+
+            var emittedEventRawNames = new HashSet<string>(StringComparer.Ordinal);
+            var orderedEventCsNames = new List<string>();
 
             foreach (LevelDecl level in domain.Levels)
             {
@@ -35,39 +39,38 @@ public static class CSharpCodeEmitter
                         continue;
                     }
 
-                    string enumName = NamingHelpers.ResolveStateEnumName(model);
-                    artifacts.Add(EmitStateEnumFile(domain, model, enumName, ns, document.FilePath));
+                    ModelNameMap modelNames = domainNames.ForModel(model);
+                    artifacts.Add(EmitStateEnumFile(domain, domainFilePrefix, model, modelNames, ns, document.FilePath));
 
-                    var expanded = KernelDslExpander.ExpandTransitions(model);
-                    foreach (TransitionDecl t in expanded)
+                    foreach (TransitionDecl t in modelNames.ExpandedTransitions)
                     {
                         foreach (NameRef ev in t.Emits)
                         {
-                            string evName = NamingHelpers.ToPascalCase(ev.Name);
-                            if (emittedEventNames.Add(evName))
+                            if (emittedEventRawNames.Add(ev.Name))
                             {
-                                domainEvents.Add((evName, enumName));
+                                orderedEventCsNames.Add(domainNames.EventNames[ev.Name]);
                             }
                         }
                     }
 
-                    artifacts.Add(EmitModelFile(domain, model, enumName, expanded, ns, document.FilePath));
+                    artifacts.Add(EmitModelFile(domain, domainFilePrefix, domainNames, model, modelNames, ns, document.FilePath));
                 }
 
                 foreach (ServiceDecl service in level.Services)
                 {
-                    artifacts.Add(EmitServiceCatalogFile(domain, service, ns, document.FilePath));
+                    ServiceNameMap svcNames = domainNames.ForService(service);
+                    artifacts.Add(EmitServiceCatalogFile(domain, domainFilePrefix, service, svcNames, ns, document.FilePath));
                 }
             }
 
-            if (domainEvents.Count > 0)
+            if (orderedEventCsNames.Count > 0)
             {
-                artifacts.Add(EmitDomainEventsFile(domain, domainEvents, ns, document.FilePath));
+                artifacts.Add(EmitDomainEventsFile(domain, domainFilePrefix, orderedEventCsNames, ns, document.FilePath));
             }
 
             if (!domain.Wirings.IsEmpty)
             {
-                artifacts.Add(EmitDomainWiringsFile(domain, ns, document.FilePath));
+                artifacts.Add(EmitDomainWiringsFile(domain, domainFilePrefix, domainNames, ns, document.FilePath));
             }
         }
 
@@ -76,18 +79,21 @@ public static class CSharpCodeEmitter
 
     private static GeneratedArtifact EmitStateEnumFile(
         DomainDecl domain,
+        string domainFilePrefix,
         ModelDecl model,
-        string enumName,
+        ModelNameMap modelNames,
         string ns,
         string sourcePath)
     {
+        string enumName = modelNames.EnumName;
+        string enumClean = NamingHelpers.StripLeadingAt(enumName);
         var states = model.States!.States;
         var finalStates = new HashSet<string>(
             model.Finals.SelectMany(f => f.States).Select(s => s.Name),
             StringComparer.Ordinal);
 
         var enumMembers = states
-            .Select(s => EnumMemberDeclaration(Identifier(NamingHelpers.ToPascalCase(s.Name))))
+            .Select(s => EnumMemberDeclaration(Identifier(modelNames.StateMembers[s.Name])))
             .ToArray();
 
         var members = new List<MemberDeclarationSyntax>
@@ -100,12 +106,11 @@ public static class CSharpCodeEmitter
         bool hasWireValues = states.Any(s => s.ValueKind != StateValueKind.Unspecified);
         var extMethods = new List<MemberDeclarationSyntax>();
 
-        // IsFinal helper
         var isFinalBody = new StringBuilder();
         isFinalBody.Append($"public static bool IsFinal(this {enumName} state) => state switch\n{{\n");
         foreach (StateDecl s in states)
         {
-            string member = NamingHelpers.ToPascalCase(s.Name);
+            string member = modelNames.StateMembers[s.Name];
             string val = finalStates.Contains(s.Name) ? "true" : "false";
             isFinalBody.Append($"    {enumName}.{member} => {val},\n");
         }
@@ -118,7 +123,7 @@ public static class CSharpCodeEmitter
             toWire.Append($"public static string? ToWireValue(this {enumName} state) => state switch\n{{\n");
             foreach (StateDecl s in states)
             {
-                string member = NamingHelpers.ToPascalCase(s.Name);
+                string member = modelNames.StateMembers[s.Name];
                 string rhs = s.ValueKind == StateValueKind.None
                     ? "null"
                     : NamingHelpers.EscapeStringLiteral(s.LiteralValue ?? "");
@@ -132,7 +137,7 @@ public static class CSharpCodeEmitter
             StateDecl? noneState = states.FirstOrDefault(s => s.ValueKind == StateValueKind.None);
             if (noneState is not null)
             {
-                tryParse.Append($"    if (wireValue is null)\n    {{\n        state = {enumName}.{NamingHelpers.ToPascalCase(noneState.Name)};\n        return true;\n    }}\n");
+                tryParse.Append($"    if (wireValue is null)\n    {{\n        state = {enumName}.{modelNames.StateMembers[noneState.Name]};\n        return true;\n    }}\n");
             }
             else
             {
@@ -143,7 +148,7 @@ public static class CSharpCodeEmitter
             {
                 if (s.ValueKind == StateValueKind.Literal && s.LiteralValue is not null)
                 {
-                    string member = NamingHelpers.ToPascalCase(s.Name);
+                    string member = modelNames.StateMembers[s.Name];
                     tryParse.Append($"        case {NamingHelpers.EscapeStringLiteral(s.LiteralValue)}:\n");
                     tryParse.Append($"            state = {enumName}.{member};\n");
                     tryParse.Append("            return true;\n");
@@ -153,7 +158,7 @@ public static class CSharpCodeEmitter
             extMethods.Add(ParseMemberDeclaration(tryParse.ToString())!);
         }
 
-        members.Add(ClassDeclaration($"{enumName}Extensions")
+        members.Add(ClassDeclaration($"{enumClean}Extensions")
             .AddModifiers(Token(SyntaxKind.PublicKeyword), Token(SyntaxKind.StaticKeyword))
             .AddMembers(extMethods.ToArray()));
 
@@ -163,21 +168,25 @@ public static class CSharpCodeEmitter
             members,
             $"// <auto-generated/> Derived from {sourcePath} (domain {domain.Name}, model {model.Name}) — do not edit.");
 
-        return new GeneratedArtifact($"{domain.Name}.{enumName}.g.cs", content);
+        return new GeneratedArtifact($"{domainFilePrefix}.{enumClean}.g.cs", content);
     }
 
     private static GeneratedArtifact EmitModelFile(
         DomainDecl domain,
+        string domainFilePrefix,
+        DomainNameMap domainNames,
         ModelDecl model,
-        string enumName,
-        EquatableArray<TransitionDecl> expanded,
+        ModelNameMap modelNames,
         string ns,
         string sourcePath)
     {
-        string modelName = NamingHelpers.ToPascalCase(model.Name);
-        string statePropName = NamingHelpers.ResolveStatePropertyName(model);
-        string initialMember = NamingHelpers.ToPascalCase(model.EffectiveInitialState!);
-        string ruleRecordName = $"{modelName}TransitionRule";
+        string modelName = modelNames.ClassName;
+        string modelClean = NamingHelpers.StripLeadingAt(modelName);
+        string enumName = modelNames.EnumName;
+        string statePropName = modelNames.StatePropertyName;
+        string initialMember = modelNames.StateMembers[model.EffectiveInitialState!];
+        string ruleRecordName = $"{modelClean}TransitionRule";
+        EquatableArray<TransitionDecl> expanded = modelNames.ExpandedTransitions;
 
         var topMembers = new List<MemberDeclarationSyntax>
         {
@@ -185,36 +194,28 @@ public static class CSharpCodeEmitter
                 $"public sealed record {ruleRecordName}({enumName} From, {enumName} To, string Trigger, string? Condition, {enumName}? ElseTarget, IReadOnlyList<string> Emits, IReadOnlyList<string> Actions);")!
         };
 
-        var classMembers = new List<MemberDeclarationSyntax>();
+        var classMembers = new List<MemberDeclarationSyntax>
+        {
+            ParseMemberDeclaration($"public {enumName} {statePropName} {{ get; private set; }} = {enumName}.{initialMember};")!
+        };
 
-        // State property + uniform CurrentState alias
-        classMembers.Add(ParseMemberDeclaration(
-            $"public {enumName} {statePropName} {{ get; private set; }} = {enumName}.{initialMember};")!);
-        if (!string.Equals(statePropName, "State", StringComparison.Ordinal))
+        if (!string.Equals(NamingHelpers.StripLeadingAt(statePropName), "CurrentState", StringComparison.Ordinal))
         {
-            classMembers.Add(ParseMemberDeclaration(
-                $"public {enumName} CurrentState => {statePropName};")!);
-        }
-        else
-        {
-            classMembers.Add(ParseMemberDeclaration(
-                $"public {enumName} CurrentState => State;")!);
+            classMembers.Add(ParseMemberDeclaration($"public {enumName} CurrentState => {statePropName};")!);
         }
 
-        // Emitted events buffer
         classMembers.Add(ParseMemberDeclaration("private readonly List<object> _emittedEvents = new();")!);
         classMembers.Add(ParseMemberDeclaration("public IReadOnlyList<object> EmittedEvents => _emittedEvents;")!);
 
-        // Expanded transition table metadata
         var tableSb = new StringBuilder();
         tableSb.Append($"public static IReadOnlyList<{ruleRecordName}> TransitionTable {{ get; }} = new {ruleRecordName}[]\n{{\n");
         foreach (TransitionDecl t in expanded)
         {
-            string fromVal = $"{enumName}.{NamingHelpers.ToPascalCase(t.Source)}";
-            string toVal = $"{enumName}.{NamingHelpers.ToPascalCase(t.Target)}";
+            string fromVal = $"{enumName}.{modelNames.StateMembers[t.Source]}";
+            string toVal = $"{enumName}.{modelNames.StateMembers[t.Target]}";
             string trigLit = NamingHelpers.EscapeStringLiteral(t.Trigger);
             string condLit = t.Condition is null ? "null" : NamingHelpers.EscapeStringLiteral(t.Condition);
-            string elseLit = t.ElseTarget is null ? "null" : $"{enumName}.{NamingHelpers.ToPascalCase(t.ElseTarget)}";
+            string elseLit = t.ElseTarget is null ? "null" : $"{enumName}.{modelNames.StateMembers[t.ElseTarget]}";
             string emitsArr = t.Emits.IsEmpty
                 ? "Array.Empty<string>()"
                 : $"new string[] {{ {string.Join(", ", t.Emits.Select(e => NamingHelpers.EscapeStringLiteral(e.Name)))} }}";
@@ -226,7 +227,6 @@ public static class CSharpCodeEmitter
         tableSb.Append("};");
         classMembers.Add(ParseMemberDeclaration(tableSb.ToString())!);
 
-        // AllowedTargets helper
         classMembers.Add(ParseMemberDeclaration(
             $$"""
             public IReadOnlyList<{{enumName}}> AllowedTargets(string trigger)
@@ -246,22 +246,6 @@ public static class CSharpCodeEmitter
             }
             """)!);
 
-        // Collect all named predicate guards and `do` actions across expanded transitions
-        var guardPredicates = new SortedSet<string>(StringComparer.Ordinal);
-        var doActions = new SortedSet<string>(StringComparer.Ordinal);
-        foreach (TransitionDecl t in expanded)
-        {
-            if (NamingHelpers.IsSingleIdentifier(t.Condition))
-            {
-                guardPredicates.Add(t.Condition!.Trim());
-            }
-            foreach (NameRef act in t.Actions)
-            {
-                doActions.Add(act.Name);
-            }
-        }
-
-        // Group expanded transitions by trigger
         var triggerGroups = new Dictionary<string, List<TransitionDecl>>(StringComparer.Ordinal);
         var triggerOrder = new List<string>();
         foreach (TransitionDecl t in expanded)
@@ -279,47 +263,44 @@ public static class CSharpCodeEmitter
         {
             List<TransitionDecl> rows = triggerGroups[trigger];
             bool isMultiTarget = IsMultiTargetTrigger(rows);
-            classMembers.Add(BuildTriggerMethod(modelName, enumName, statePropName, trigger, rows, isMultiTarget));
+            classMembers.Add(BuildTriggerMethod(domainNames, modelNames, trigger, rows, isMultiTarget));
         }
 
-        // Guard delegate properties + optional partial hooks
-        foreach (string pred in guardPredicates)
+        foreach (var kv in modelNames.GuardSuffixes)
         {
-            string predPascal = NamingHelpers.ToPascalCase(pred);
-            classMembers.Add(ParseMemberDeclaration($"public Func<bool>? Guard{predPascal} {{ get; set; }}")!);
-            classMembers.Add(ParseMemberDeclaration($"partial void OnCheck{predPascal}(ref bool allowed);")!);
+            string suffix = kv.Value;
+            classMembers.Add(ParseMemberDeclaration($"public Func<bool>? Guard{suffix} {{ get; set; }}")!);
+            classMembers.Add(ParseMemberDeclaration($"partial void OnCheck{suffix}(ref bool allowed);")!);
             classMembers.Add(ParseMemberDeclaration(
                 $$"""
-                private bool Evaluate{{predPascal}}()
+                private bool Evaluate{{suffix}}()
                 {
-                    if (Guard{{predPascal}} is not null)
+                    if (Guard{{suffix}} is not null)
                     {
-                        return Guard{{predPascal}}();
+                        return Guard{{suffix}}();
                     }
                     bool allowed = true;
-                    OnCheck{{predPascal}}(ref allowed);
+                    OnCheck{{suffix}}(ref allowed);
                     return allowed;
                 }
                 """)!);
         }
 
-        // Action delegate properties + optional partial hooks
-        foreach (string act in doActions)
+        foreach (var kv in modelNames.ActionSuffixes)
         {
-            string actPascal = NamingHelpers.ToPascalCase(act);
-            classMembers.Add(ParseMemberDeclaration($"public Action? Action{actPascal} {{ get; set; }}")!);
-            classMembers.Add(ParseMemberDeclaration($"partial void OnDo{actPascal}();")!);
+            string suffix = kv.Value;
+            classMembers.Add(ParseMemberDeclaration($"public Action? Action{suffix} {{ get; set; }}")!);
+            classMembers.Add(ParseMemberDeclaration($"partial void OnDo{suffix}();")!);
             classMembers.Add(ParseMemberDeclaration(
                 $$"""
-                private void Invoke{{actPascal}}()
+                private void Invoke{{suffix}}()
                 {
-                    Action{{actPascal}}?.Invoke();
-                    OnDo{{actPascal}}();
+                    Action{{suffix}}?.Invoke();
+                    OnDo{{suffix}}();
                 }
                 """)!);
         }
 
-        // Partial lifecycle notification hook
         classMembers.Add(ParseMemberDeclaration(
             $"partial void OnTransitioned(string trigger, {enumName} fromState, {enumName} toState);")!);
 
@@ -333,7 +314,7 @@ public static class CSharpCodeEmitter
             topMembers,
             $"// <auto-generated/> Derived from {sourcePath} (domain {domain.Name}, model {model.Name}) — do not edit.");
 
-        return new GeneratedArtifact($"{domain.Name}.{modelName}.g.cs", content);
+        return new GeneratedArtifact($"{domainFilePrefix}.{modelClean}.g.cs", content);
     }
 
     internal static bool IsMultiTargetTrigger(IReadOnlyList<TransitionDecl> rows)
@@ -350,14 +331,15 @@ public static class CSharpCodeEmitter
     }
 
     private static MemberDeclarationSyntax BuildTriggerMethod(
-        string modelName,
-        string enumName,
-        string statePropName,
+        DomainNameMap domainNames,
+        ModelNameMap modelNames,
         string trigger,
         List<TransitionDecl> rows,
         bool isMultiTarget)
     {
-        string methodName = NamingHelpers.ToPascalCase(trigger);
+        string enumName = modelNames.EnumName;
+        string statePropName = modelNames.StatePropertyName;
+        string methodName = modelNames.TriggerMethods[trigger];
         var sb = new StringBuilder();
 
         if (isMultiTarget)
@@ -372,10 +354,10 @@ public static class CSharpCodeEmitter
                 {
                     continue;
                 }
-                string src = NamingHelpers.ToPascalCase(row.Source);
-                string dst = NamingHelpers.ToPascalCase(row.Target);
+                string src = modelNames.StateMembers[row.Source];
+                string dst = modelNames.StateMembers[row.Target];
                 sb.Append($"        case ({enumName}.{src}, {enumName}.{dst}):\n");
-                AppendTransitionBody(sb, modelName, enumName, statePropName, row);
+                AppendTransitionBody(sb, domainNames, modelNames, row);
             }
             sb.Append("        default:\n");
             sb.Append($"            throw new InvalidOperationException($\"Cannot '{trigger}' from state '{{{statePropName}}}' to '{{target}}'.\");\n");
@@ -388,9 +370,9 @@ public static class CSharpCodeEmitter
             sb.Append($"    switch ({statePropName})\n    {{\n");
             foreach (TransitionDecl row in rows)
             {
-                string src = NamingHelpers.ToPascalCase(row.Source);
+                string src = modelNames.StateMembers[row.Source];
                 sb.Append($"        case {enumName}.{src}:\n");
-                AppendTransitionBody(sb, modelName, enumName, statePropName, row);
+                AppendTransitionBody(sb, domainNames, modelNames, row);
             }
             sb.Append("        default:\n");
             sb.Append($"            throw new InvalidOperationException($\"Cannot '{trigger}' from state '{{{statePropName}}}'.\");\n");
@@ -402,29 +384,31 @@ public static class CSharpCodeEmitter
 
     private static void AppendTransitionBody(
         StringBuilder sb,
-        string modelName,
-        string enumName,
-        string statePropName,
+        DomainNameMap domainNames,
+        ModelNameMap modelNames,
         TransitionDecl row)
     {
-        string dst = NamingHelpers.ToPascalCase(row.Target);
+        string enumName = modelNames.EnumName;
+        string statePropName = modelNames.StatePropertyName;
+        string dst = modelNames.StateMembers[row.Target];
         string triggerLit = NamingHelpers.EscapeStringLiteral(row.Trigger);
-        string modelLit = NamingHelpers.EscapeStringLiteral(modelName);
+        string modelLit = NamingHelpers.EscapeStringLiteral(NamingHelpers.StripLeadingAt(modelNames.ClassName));
 
         if (NamingHelpers.IsSingleIdentifier(row.Condition))
         {
-            string predPascal = NamingHelpers.ToPascalCase(row.Condition!.Trim());
-            sb.Append($"            if (!Evaluate{predPascal}())\n            {{\n");
+            string guardKey = row.Condition!.Trim();
+            string guardSuffix = modelNames.GuardSuffixes[guardKey];
+            sb.Append($"            if (!Evaluate{guardSuffix}())\n            {{\n");
             if (row.ElseTarget is not null)
             {
-                string elseMember = NamingHelpers.ToPascalCase(row.ElseTarget);
+                string elseMember = modelNames.StateMembers[row.ElseTarget];
                 sb.Append($"                {statePropName} = {enumName}.{elseMember};\n");
                 sb.Append($"                OnTransitioned({triggerLit}, previous, {statePropName});\n");
                 sb.Append($"                return {statePropName};\n");
             }
             else
             {
-                string condLit = NamingHelpers.EscapeStringLiteral(row.Condition!.Trim());
+                string condLit = NamingHelpers.EscapeStringLiteral(guardKey);
                 sb.Append($"                throw new InvalidOperationException($\"Guard {{{condLit}}} refused trigger {{{triggerLit}}} from state '{{previous}}'.\");\n");
             }
             sb.Append("            }\n");
@@ -433,13 +417,13 @@ public static class CSharpCodeEmitter
         sb.Append($"            {statePropName} = {enumName}.{dst};\n");
         foreach (NameRef ev in row.Emits)
         {
-            string evName = NamingHelpers.ToPascalCase(ev.Name);
+            string evName = domainNames.EventNames[ev.Name];
             sb.Append($"            _emittedEvents.Add(new {evName}({modelLit}, previous.ToString(), {statePropName}.ToString(), {triggerLit}));\n");
         }
         foreach (NameRef act in row.Actions)
         {
-            string actPascal = NamingHelpers.ToPascalCase(act.Name);
-            sb.Append($"            Invoke{actPascal}();\n");
+            string actSuffix = modelNames.ActionSuffixes[act.Name];
+            sb.Append($"            Invoke{actSuffix}();\n");
         }
         sb.Append($"            OnTransitioned({triggerLit}, previous, {statePropName});\n");
         sb.Append($"            return {statePropName};\n");
@@ -447,13 +431,14 @@ public static class CSharpCodeEmitter
 
     private static GeneratedArtifact EmitDomainEventsFile(
         DomainDecl domain,
-        List<(string EventName, string EnumName)> events,
+        string domainFilePrefix,
+        List<string> eventCsNames,
         string ns,
         string sourcePath)
     {
-        var members = events
-            .Select(e => ParseMemberDeclaration(
-                $"public sealed record {e.EventName}(string Model, string FromState, string ToState, string Trigger);")!)
+        var members = eventCsNames
+            .Select(ev => ParseMemberDeclaration(
+                $"public sealed record {ev}(string Model, string FromState, string ToState, string Trigger);")!)
             .ToList();
 
         string content = FormatCompilationUnit(
@@ -462,37 +447,39 @@ public static class CSharpCodeEmitter
             members,
             $"// <auto-generated/> Events derived from {sourcePath} (domain {domain.Name}) — do not edit.");
 
-        return new GeneratedArtifact($"{domain.Name}.Events.g.cs", content);
+        return new GeneratedArtifact($"{domainFilePrefix}.Events.g.cs", content);
     }
 
     private static GeneratedArtifact EmitServiceCatalogFile(
         DomainDecl domain,
+        string domainFilePrefix,
         ServiceDecl service,
+        ServiceNameMap svcNames,
         string ns,
         string sourcePath)
     {
-        string serviceName = NamingHelpers.ToPascalCase(service.Name);
+        string serviceClean = NamingHelpers.StripLeadingAt(svcNames.ServiceName);
         var sb = new StringBuilder();
         sb.Append($$"""
-            public enum {{serviceName}}OperationStatus
+            public enum {{serviceClean}}OperationStatus
             {
                 Ready,
                 InProgress,
                 NotBuilt
             }
 
-            public sealed record {{serviceName}}OperationDescriptor(
+            public sealed record {{serviceClean}}OperationDescriptor(
                 string Name,
-                {{serviceName}}OperationStatus Status,
+                {{serviceClean}}OperationStatus Status,
                 string? Reason,
                 bool ReturnsMany);
 
-            public sealed class {{serviceName}}OperationNotBuiltException : InvalidOperationException
+            public sealed class {{serviceClean}}OperationNotBuiltException : InvalidOperationException
             {
                 public string OperationName { get; }
                 public string Reason { get; }
 
-                public {{serviceName}}OperationNotBuiltException(string operationName, string reason)
+                public {{serviceClean}}OperationNotBuiltException(string operationName, string reason)
                     : base($"Operation '{operationName}' is declared and not built: {reason}")
                 {
                     OperationName = operationName;
@@ -500,20 +487,20 @@ public static class CSharpCodeEmitter
                 }
             }
 
-            public sealed class {{serviceName}}UnknownOperationException : InvalidOperationException
+            public sealed class {{serviceClean}}UnknownOperationException : InvalidOperationException
             {
                 public string OperationName { get; }
 
-                public {{serviceName}}UnknownOperationException(string operationName)
-                    : base($"Operation '{operationName}' is not declared in service '{{serviceName}}'.")
+                public {{serviceClean}}UnknownOperationException(string operationName)
+                    : base($"Operation '{operationName}' is not declared in service '{{serviceClean}}'.")
                 {
                     OperationName = operationName;
                 }
             }
 
-            public static class {{serviceName}}Catalog
+            public static class {{serviceClean}}Catalog
             {
-                public static IReadOnlyList<{{serviceName}}OperationDescriptor> Operations { get; } = new {{serviceName}}OperationDescriptor[]
+                public static IReadOnlyList<{{serviceClean}}OperationDescriptor> Operations { get; } = new {{serviceClean}}OperationDescriptor[]
                 {
             """);
 
@@ -521,33 +508,33 @@ public static class CSharpCodeEmitter
         {
             string statusEnum = op.Status switch
             {
-                OperationStatus.InProgress => $"{serviceName}OperationStatus.InProgress",
-                OperationStatus.NotBuilt => $"{serviceName}OperationStatus.NotBuilt",
-                _ => $"{serviceName}OperationStatus.Ready"
+                OperationStatus.InProgress => $"{serviceClean}OperationStatus.InProgress",
+                OperationStatus.NotBuilt => $"{serviceClean}OperationStatus.NotBuilt",
+                _ => $"{serviceClean}OperationStatus.Ready"
             };
             string reasonLit = op.Reason is null ? "null" : NamingHelpers.EscapeStringLiteral(op.Reason);
             string retMany = (op.Returns?.IsMany ?? false) ? "true" : "false";
-            sb.Append($"\n        new {serviceName}OperationDescriptor({NamingHelpers.EscapeStringLiteral(op.Name)}, {statusEnum}, {reasonLit}, {retMany}),");
+            sb.Append($"\n        new {serviceClean}OperationDescriptor({NamingHelpers.EscapeStringLiteral(op.Name)}, {statusEnum}, {reasonLit}, {retMany}),");
         }
 
         sb.Append($$"""
 
                 };
 
-                public static {{serviceName}}OperationDescriptor EnsureBuilt(string operationName)
+                public static {{serviceClean}}OperationDescriptor EnsureBuilt(string operationName)
                 {
                     foreach (var op in Operations)
                     {
                         if (string.Equals(op.Name, operationName, StringComparison.Ordinal))
                         {
-                            if (op.Status == {{serviceName}}OperationStatus.NotBuilt)
+                            if (op.Status == {{serviceClean}}OperationStatus.NotBuilt)
                             {
-                                throw new {{serviceName}}OperationNotBuiltException(op.Name, op.Reason ?? "(no reason)");
+                                throw new {{serviceClean}}OperationNotBuiltException(op.Name, op.Reason ?? "(no reason)");
                             }
                             return op;
                         }
                     }
-                    throw new {{serviceName}}UnknownOperationException(operationName);
+                    throw new {{serviceClean}}UnknownOperationException(operationName);
                 }
             }
             """);
@@ -561,18 +548,20 @@ public static class CSharpCodeEmitter
             members,
             $"// <auto-generated/> Service catalog derived from {sourcePath} (domain {domain.Name}, service {service.Name}) — do not edit.");
 
-        return new GeneratedArtifact($"{domain.Name}.{serviceName}.Catalog.g.cs", content);
+        return new GeneratedArtifact($"{domainFilePrefix}.{serviceClean}.Catalog.g.cs", content);
     }
 
     private static GeneratedArtifact EmitDomainWiringsFile(
         DomainDecl domain,
+        string domainFilePrefix,
+        DomainNameMap domainNames,
         string ns,
         string sourcePath)
     {
-        string domainName = NamingHelpers.ToPascalCase(domain.Name);
+        string domainClean = NamingHelpers.StripLeadingAt(domainNames.DomainName);
         var sb = new StringBuilder();
         sb.Append($$"""
-            public sealed record {{domainName}}WiringDescriptor(
+            public sealed record {{domainClean}}WiringDescriptor(
                 string Name,
                 string FromService,
                 string FromOperation,
@@ -581,15 +570,15 @@ public static class CSharpCodeEmitter
                 string ToOperation,
                 string ToField);
 
-            public static class {{domainName}}Wirings
+            public static class {{domainClean}}Wirings
             {
-                public static IReadOnlyList<{{domainName}}WiringDescriptor> All { get; } = new {{domainName}}WiringDescriptor[]
+                public static IReadOnlyList<{{domainClean}}WiringDescriptor> All { get; } = new {{domainClean}}WiringDescriptor[]
                 {
             """);
 
         foreach (WiringDecl w in domain.Wirings)
         {
-            sb.Append($"\n        new {domainName}WiringDescriptor(");
+            sb.Append($"\n        new {domainClean}WiringDescriptor(");
             sb.Append($"{NamingHelpers.EscapeStringLiteral(w.Name)}, ");
             sb.Append($"{NamingHelpers.EscapeStringLiteral(w.From.ServiceName)}, ");
             sb.Append($"{NamingHelpers.EscapeStringLiteral(w.From.OperationName)}, ");
@@ -610,7 +599,7 @@ public static class CSharpCodeEmitter
             members,
             $"// <auto-generated/> Wirings derived from {sourcePath} (domain {domain.Name}) — do not edit.");
 
-        return new GeneratedArtifact($"{domain.Name}.Wirings.g.cs", content);
+        return new GeneratedArtifact($"{domainFilePrefix}.Wirings.g.cs", content);
     }
 
     internal static string FormatCompilationUnit(
