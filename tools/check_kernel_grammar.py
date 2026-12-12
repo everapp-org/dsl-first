@@ -2,7 +2,7 @@
 """Parse the grammar of KERNEL_DSL.md, so the specification cannot drift from itself.
 
     pip install lark
-    python3 tools/check_kernel_grammar.py
+    python3 tools/check_kernel_grammar.py   # Windows: python (or py) tools/check_kernel_grammar.py
 
 This is a gate on the specification (Gates Guide, "a rule is a program").
 It reads the EBNF block of dsl_first_methodology/KERNEL_DSL.md, builds a parser

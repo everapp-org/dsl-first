@@ -327,6 +327,8 @@ public static class Gates
         return new Result(all.Count, items);
     }
 
+    private static string NormalizeLineEndings(string text) => text.Replace("\r\n", "\n");
+
     private static Result DocsFresh(Context ctx)
     {
         int read = 0;
@@ -335,7 +337,8 @@ public static class Gates
         {
             read++;
             string path = Path.Combine(ctx.Root, relPath);
-            if (!File.Exists(path) || File.ReadAllText(path, Encoding.UTF8) != expectedContent)
+            if (!File.Exists(path)
+                || NormalizeLineEndings(File.ReadAllText(path, Encoding.UTF8)) != NormalizeLineEndings(expectedContent))
             {
                 items.Add(new Item(
                     relPath,

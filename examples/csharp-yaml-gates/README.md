@@ -40,7 +40,7 @@ ok    wiring-typed               hard     read 1
 
 ## How this relates to the other examples
 
-| | `csharp-antlr-minimal` | `python-toml-gates` | `java-yaml-gates` | this example |
+| | `csharp-superpower-minimal` | `python-toml-gates` | `java-yaml-gates` | this example |
 |---|---|---|---|---|
 | Binding | grammar-hosted | data-hosted | data-hosted | data-hosted |
 | Host language | C# / .NET | Python | Java | C# / .NET |
@@ -49,7 +49,7 @@ ok    wiring-typed               hard     read 1
 | Checks on the model | the grammar | ten declared gates | the same ten gates | the same ten gates |
 | Planted failures | — | 14 | 15 | 15 |
 
-C# / .NET can host both bindings. Use the grammar-hosted one ([`csharp-antlr-minimal`](../csharp-antlr-minimal/README.md)) when you want generated types that the C# compiler checks. Use this one when the model must stay plain data that a second tool, or a second language, can read.
+C# / .NET can host both bindings. Use the grammar-hosted one ([`csharp-superpower-minimal`](../csharp-superpower-minimal/README.md)) when you want generated types that the C# compiler checks. Use this one when the model must stay plain data that a second tool, or a second language, can read.
 
 ## What is in it
 

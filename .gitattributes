@@ -1,0 +1,11 @@
+# Enforce consistent LF line endings across Linux, macOS, and Windows checkouts
+# (prevents Windows Git core.autocrlf=true from breaking model/docs comparisons and diffs).
+* text=auto eol=lf
+
+# Shell scripts must stay LF
+*.sh text eol=lf
+
+# Windows-native scripts keep CRLF
+*.ps1 text eol=crlf
+*.bat text eol=crlf
+*.cmd text eol=crlf

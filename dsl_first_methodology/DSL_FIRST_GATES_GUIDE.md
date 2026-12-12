@@ -201,7 +201,7 @@ A green gate has two explanations: the rule holds, or the gate looks at nothing.
 **A check that nobody has watched fail is not yet a rule.** Each gate ships with at least one *planted failure*: a named defect, the file to put it in, and the text the failure message must hold. A harness copies the project, puts the defect back, runs the gates on the copy, and requires a red build **with that message**.
 
 ```
-$ python3 tools/verify_gates.py
+$ python3 tools/verify_gates.py   # Windows: python tools/verify_gates.py (or py)
 fires  wiring-typed       tasks.list.task_id is str, and tasks.complete.task_id is int
 fires  wiring-typed       read 0, and it must read at least 1
 fires  described          'audit.record' is in model/baselines/described.txt and no longer fails
@@ -349,7 +349,7 @@ Nothing in this guide needs a particular language. Each technique needs one capa
 | wiring types agree | both ends declared in the model | plain comparison of the declared types | the same; or generate typed adapters and let `javac` refuse | the same; or generate typed adapters via Roslyn and let `dotnet build` refuse |
 | derived files are fresh | deterministic generation | regenerate in memory, compare | regenerate in memory, compare; or regenerate in `generate-sources`, then `git diff --exit-code` | regenerate in memory, compare; or run a `BeforeTargets="CoreCompile"` MSBuild target |
 | planted failures | copy a tree, edit a file, run a process | `shutil.copytree` + `subprocess` | a copy in a temporary directory and the gates in the same JVM; or the Python script | a copy in a temporary directory and the gates in the same .NET process |
-| runs on every change | a build hook | pre-commit + CI: `python3 tools/validate.py` | `mvn verify` (the tests run the gates) or a Gradle `check` task | `dotnet test` (the tests run the gates and planted failures) |
+| runs on every change | a build hook | pre-commit + CI: `python3 tools/validate.py` (`python` / `py` on Windows) | `mvn verify` (the tests run the gates) or a Gradle `check` task | `dotnet test` (the tests run the gates and planted failures) |
 
 Two notes.
 
@@ -357,7 +357,7 @@ Two notes.
 
 **The gates can be in a different language from the application.** A gate reads files. The declared model, the baseline files and the planted failures are language-neutral data. A Java or C# application can keep its gates in a Python script. The gate then cannot share a bug with the code it checks.
 
-All three columns are run, not only listed. [`python-toml-gates`](../examples/python-toml-gates/README.md) is the reference, and [`java-yaml-gates`](../examples/java-yaml-gates/README.md) and [`csharp-yaml-gates`](../examples/csharp-yaml-gates/README.md) are the same application, model and gates in Java and C# / .NET. In each Java and C# cell, the first mechanism is the one that the example runs. A mechanism after "or" is an alternative that this repository does not run. The existing [`java-antlr-minimal`](../examples/java-antlr-minimal/README.md) and [`csharp-antlr-minimal`](../examples/csharp-antlr-minimal/README.md) examples show the *derivation* side for Java and C# in the grammar-hosted binding, and their `verify-generated-preview.sh` scripts are `docs-fresh` gates in shell.
+All three columns are run, not only listed. [`python-toml-gates`](../examples/python-toml-gates/README.md) is the reference, and [`java-yaml-gates`](../examples/java-yaml-gates/README.md) and [`csharp-yaml-gates`](../examples/csharp-yaml-gates/README.md) are the same application, model and gates in Java and C# / .NET. In each Java and C# cell, the first mechanism is the one that the example runs. A mechanism after "or" is an alternative that this repository does not run. The existing [`java-antlr-minimal`](../examples/java-antlr-minimal/README.md) and [`csharp-superpower-minimal`](../examples/csharp-superpower-minimal/README.md) examples show the *derivation* side for Java and C# in the grammar-hosted binding; `java-antlr-minimal` checks freshness via `verify-generated-preview.sh`, while `csharp-superpower-minimal` runs a cross-platform `dotnet run -- --verify-preview` check (wrapped by `.ps1` and `.sh`).
 
 ---
 

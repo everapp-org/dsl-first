@@ -90,7 +90,7 @@ The table below lists all target languages covered in this repository, their can
 |---|---|---|---|---|---|
 | **Python 3.12+** | Profile + Runnable Example | `python_312` (§5.1) | `CONCEPT-python-v1-*`, `CONCEPT-pytest-v1-*` | `tomllib` + `importlib` interpreter, or Python AST emitter + `pytest` + `mypy --strict` | [`python-toml-gates`](../examples/python-toml-gates/README.md) |
 | **Java 21++ (17+)** | Profile + Runnable Examples | `java_21pp` (§5.2) | `CONCEPT-java-v1-*`, `CONCEPT-junit-v1-*` | `ANTLR 4` + `JavaPoet`, or `SnakeYAML` + reflection + `JavacTask` AST gates + JSpecify/NullAway | [`java-antlr-minimal`](../examples/java-antlr-minimal/README.md), [`java-yaml-gates`](../examples/java-yaml-gates/README.md) |
-| **C# 13 / .NET 10** | 3 Profiles + 3 Runnable Examples | `csharp_13_core`, `csharp_13_qa`, `csharp_13_win_compiler` (§5.3) | `CONCEPT-csharp-v1-*`, `CONCEPT-nunit-v1-*`, `CONCEPT-xunit-v1-*` | `ANTLR 4` + Roslyn `SyntaxFactory`, in-compiler `IIncrementalGenerator` (`CA1416`), or `YamlDotNet` + reflection + Roslyn AST gates | [`csharp-antlr-minimal`](../examples/csharp-antlr-minimal/README.md), [`csharp-roslyn-sourcegen`](../examples/csharp-roslyn-sourcegen/README.md), [`csharp-yaml-gates`](../examples/csharp-yaml-gates/README.md) |
+| **C# 13 / .NET 10** | 3 Profiles + 3 Runnable Examples | `csharp_13_core`, `csharp_13_qa`, `csharp_13_win_compiler` (§5.3) | `CONCEPT-csharp-v1-*`, `CONCEPT-nunit-v1-*`, `CONCEPT-xunit-v1-*` | Pure .NET (zero Java): `Superpower`/`Pidgin`/`Farkle` + Roslyn `SyntaxFactory`, in-compiler `IIncrementalGenerator` (`CA1416`), or `YamlDotNet` + reflection + Roslyn AST gates | [`csharp-superpower-minimal`](../examples/csharp-superpower-minimal/README.md), [`csharp-roslyn-sourcegen`](../examples/csharp-roslyn-sourcegen/README.md), [`csharp-yaml-gates`](../examples/csharp-yaml-gates/README.md) |
 | **TypeScript 5.6+** | Profile + Rosetta Stone | `ts_pwtest` (§5.4) | `CONCEPT-ts-v1-*`, `CONCEPT-pwtest-v1-*` | Emitter → strict TS (`readonly`, discriminated unions, `never`) + `@playwright/test` | §5.4 |
 | **JavaScript ESM** | Profile + Rosetta Stone | `js_esm_pwtest` (§5.5) | `CONCEPT-js-v1-*`, `CONCEPT-pwtest-v1-*` | Emitter → Node 22+ ESM (`Object.freeze`) + JSDoc `@ts-check` + `@playwright/test` | §5.5 |
 | **Rust 1.96+** | Profile + Rosetta Stone | `rust_196` (§5.6) | `CONCEPT-rust-v1-*` | Rust emitter / proc-macros + `serde`/`schemars` + `cargo test` + `clippy -D warnings` | §5.6 |
@@ -219,12 +219,12 @@ Below are the standard Target Profiles used in multi-lane QA and application cod
 
 ### 5.3 Lane 3: Modern C# 13 / .NET 10 (`csharp_13_core`, `csharp_13_qa`, `csharp_13_win_compiler`)
 
-The C# / .NET target lane targets **Windows** as the primary OS while preserving cross-platform execution on **Linux and macOS**. Tooling preference follows **1. C# native → 2. Java → 3. Python**. Three clean variants cover distinct levels of build coupling and OS surface:
+The C# / .NET target lane targets **Windows** as the primary OS while preserving cross-platform execution on **Linux and macOS**, with **zero Java or Python dependency** required to build, run, or test on corporate Windows developer machines. For grammar-hosted parsing in pure .NET, use native C# libraries (**Superpower**, **Pidgin**, **Parlot**, **Farkle**) or an in-compiler **Roslyn `IIncrementalGenerator`** (never Java-dependent `Antlr4BuildTasks`). Three clean variants cover distinct levels of build coupling and OS surface:
 
 #### Variant A — `csharp_13_core` (Portable Cross-OS Core & Data-Hosted Gates)
 - **Target OS & Runtime:** Windows, Linux, and macOS via portable `net10.0` (or `net8.0` LTS baseline), C# 13+.
 - **Language & Tooling:** `<Nullable>enable</Nullable>`, `<ImplicitUsings>enable</ImplicitUsings>`, `<TreatWarningsAsErrors>true</TreatWarningsAsErrors>`, `<AnalysisLevel>latest-all</AnalysisLevel>`, **xUnit** (`2.9+` / `v3`) or **NUnit 4**, **YamlDotNet** / `System.Text.Json` source generators, and **Roslyn** (`Microsoft.CodeAnalysis.CSharp`) for AST code emission and source-inspection gates (`CSharpSyntaxTree.ParseText`, without compiling).
-- **Runnable Example:** [`examples/csharp-yaml-gates`](../examples/csharp-yaml-gates/README.md) (data-hosted YAML model + 10 declared gates + 15 planted failures) and [`examples/csharp-antlr-minimal`](../examples/csharp-antlr-minimal/README.md) (grammar-hosted ANTLR 4 + Roslyn `SyntaxFactory`).
+- **Runnable Example:** [`examples/csharp-yaml-gates`](../examples/csharp-yaml-gates/README.md) (data-hosted YAML model + 10 declared gates + 15 planted failures) and [`examples/csharp-superpower-minimal`](../examples/csharp-superpower-minimal/README.md) (pure-.NET grammar-hosted Superpower parser + Roslyn `SyntaxFactory`, zero Java).
 
 #### Variant B — `csharp_13_qa` (Cross-OS Test Automation & Drop-In QA Lane)
 - **Target OS & Runtime:** Windows primary (Edge/Chrome/Desktop resolution matrices), full Linux & macOS CI execution (`net10.0`).
@@ -274,7 +274,7 @@ target csharp_13_qa {
 ```
 
 #### Variant C — `csharp_13_win_compiler` (Compile-Time Roslyn Source Generator + Windows-Native Extensions)
-- **Target OS & Runtime:** Multi-targeted `<TargetFrameworks>net10.0;net10.0-windows</TargetFrameworks>` — Windows primary with native OS APIs, while keeping the `net10.0` target runnable on Linux and macOS.
+- **Target OS & Runtime:** Portable `<TargetFramework>net10.0</TargetFramework>` by default (runs on Windows, Linux, and macOS with `[SupportedOSPlatform("windows")]` + `OperatingSystem.IsWindows()` guards); optionally multi-target `<TargetFrameworks>net10.0;net10.0-windows</TargetFrameworks>` when adding WPF/WinUI/Win32 desktop slices.
 - **Derivation:** In-compiler **Roslyn Incremental Source Generator (`IIncrementalGenerator`)** consuming `<AdditionalFiles Include="model/**/*.dsl" />` during `dotnet build` so IDE IntelliSense sees generated C# types immediately without an external codegen script.
 - **Windows-Native Surface:** Uses `[SupportedOSPlatform("windows")]` (enforced by `CA1416` platform compatibility analyzer) around Windows-specific automation/desktop APIs (Windows UIAutomation / FlaUI, Win32 `[LibraryImport]`, Registry, or WPF/WinUI hosts).
 - **Runnable Example:** [`examples/csharp-roslyn-sourcegen`](../examples/csharp-roslyn-sourcegen/README.md) (`KernelDslIncrementalGenerator` + partial transition hooks + `[SupportedOSPlatform("windows")]` host extension).

@@ -258,7 +258,7 @@ In a **data-hosted** binding the shared toolchain is one **schema registry + loa
 
 DSL-First is paradigm-agnostic. The metamodel — `Domain / Level / Model / State / Transition` — is the same everywhere; only the **carrier** of the DSL and the **mechanism** of derivation change with the host language. There are two bindings.
 
-**Grammar-hosted** (Java, C#, Go, and most non-Lisp languages). The DSL is a text file with a concrete syntax defined by a grammar (ANTLR `.g4`, a PEG, …). A parser turns it into an AST / semantic model, and a generator emits source text (JavaPoet, Roslyn, etc.). → Worked examples: [Java + ANTLR](../examples/java-antlr-minimal/README.md), [C# / .NET + ANTLR + Roslyn](../examples/csharp-antlr-minimal/README.md).
+**Grammar-hosted** (Java, C#, Go, and most non-Lisp languages). The DSL is a text file with a concrete syntax defined by a grammar (ANTLR `.g4`, a PEG, or a native parser combinator library such as Superpower / Pidgin). A parser turns it into an AST / semantic model, and a generator emits source text (JavaPoet, Roslyn, etc.). → Worked examples: [Java + ANTLR](../examples/java-antlr-minimal/README.md), [C# / .NET + Superpower + Roslyn](../examples/csharp-superpower-minimal/README.md).
 
 **Data-hosted** (Clojure, Lisp, and other homoiconic languages). The DSL *is data* (EDN, maps). There is no grammar and no parser: you read the data, validate it against a **schema** (malli, `clojure.spec`), then derive by **interpreting** the data at runtime or **macro-expanding** it at compile time. No text-generation step. → Worked example: [Clojure (data, not grammar)](../examples/clojure-edn-minimal/README.md).
 
@@ -1217,16 +1217,16 @@ How derivation hooks into your build depends on the binding. **Grammar-hosted** 
 
 ### 8.3 .NET / MSBuild Integration (C#)
 
+For `.NET` repositories (especially corporate Windows developer machines where Java is not installed), keep the build **100% pure .NET**:
+
+- **Preferred (zero external script):** package the pipeline as a Roslyn incremental source generator (`IIncrementalGenerator`) with `<AdditionalFiles Include="model/domain.dsl" />` so the C# compiler derives types in-process during `dotnet build` — see [`examples/csharp-roslyn-sourcegen`](../examples/csharp-roslyn-sourcegen/README.md).
+- **Standalone CLI generator:** use a native .NET parser library (**Superpower**, **Pidgin**, **Parlot**, or **Farkle** — zero Java, NuGet-only) plus Roslyn (`Microsoft.CodeAnalysis.CSharp`) — see [`examples/csharp-superpower-minimal`](../examples/csharp-superpower-minimal/README.md):
+
 ```xml
 <ItemGroup>
-  <!-- ANTLR 4 MSBuild task compiles Grammar/*.g4 into C# lexer/parser classes before compilation -->
-  <PackageReference Include="Antlr4.Runtime.Standard" Version="4.13.1" />
-  <PackageReference Include="Antlr4BuildTasks" Version="12.14.0" PrivateAssets="all" />
+  <!-- 100% pure .NET: native parser library (Superpower / Pidgin / Parlot / Farkle) + Roslyn -->
+  <PackageReference Include="Superpower" Version="3.2.1" />
   <PackageReference Include="Microsoft.CodeAnalysis.CSharp" Version="5.0.0" />
-
-  <Antlr4 Include="Grammar/MyDSL.g4">
-    <Package>Everapp</Package>
-  </Antlr4>
 </ItemGroup>
 
 <Target Name="GenerateFromDsl" BeforeTargets="CoreCompile">
@@ -1236,8 +1236,6 @@ How derivation hooks into your build depends on the binding. **Grammar-hosted** 
   </ItemGroup>
 </Target>
 ```
-
-(Alternatively, package the pipeline as a Roslyn incremental source generator implementing `IIncrementalGenerator` with `<AdditionalFiles Include="model/domain.dsl" />` so the C# compiler runs it in-process during `dotnet build` — see the runnable [`examples/csharp-roslyn-sourcegen`](../examples/csharp-roslyn-sourcegen/README.md) example.)
 
 ### 8.4 npm/Node.js Integration
 
@@ -1454,6 +1452,91 @@ transitions {
   a **conformance test** that fails the build on drift. Governance by conformance, not a
   licence to fork the implementation.
 
+#### 10.3.1 The Silent-Skip Trap in Data-Hosted Bindings
+
+In a **grammar-hosted** binding (Java, TypeScript), the compiler enforces the
+contract between model and code: if a generated interface references a handler
+that doesn't exist, compilation fails. Drift is **structurally impossible**
+because the build breaks.
+
+In a **data-hosted** binding (Clojure, EDN + interpretation), there is no
+compile step. The interpreter resolves model pointers (e.g. `:handled-by
+:agent.run/on-prompt`) at runtime via `requiring-resolve`. If the handler var
+doesn't exist, the resolve returns `nil` and the interpreter's `when-let`
+**silently skips** the registration — no error, no log, no signal. The system
+boots appearing healthy, but the handler is unwired. This is the **silent-skip
+trap**: drift that should be a compile error becomes a three-day debugging
+session.
+
+A validation script (`validate.clj`) that checks pointer resolution outside
+the application process helps, but it has two gaps:
+
+1. **Coverage is manual.** Each new pointer type (`:stream-fn-impl`, FSM
+   guards/actions, saga step commands) requires a hand-written check in the
+   validator. Missing a type means the drift goes undetected.
+2. **Timing.** The validator runs before the application starts. If a handler
+   is deleted between validation and boot, the validator can't catch it.
+
+#### 10.3.2 The Thin Contract Layer Pattern
+
+**Pattern**: Generate a single namespace from the DSL models that contains one
+`delay`-wrapped `requiring-resolve` per pointer and a `check-all` function that
+dereferences every delay and throws on `nil`. Load this namespace at boot time,
+right after the interpreter installs all contexts.
+
+```clojure
+;; Generated from DSL manifests — do not edit by hand.
+(ns contracts
+  (:require [clojure.core :refer [requiring-resolve]]))
+
+(def ^:private agent-handlers
+  {:agent/on-prompt
+   (delay (try (requiring-resolve 'agent.run/on-prompt) (catch Throwable _ nil)))
+   :agent/on-steer
+   (delay (try (requiring-resolve 'agent.run/on-steer) (catch Throwable _ nil)))})
+
+(defn- check-map [label m]
+  (doseq [[kw d] m]
+    (when-not @d
+      (throw (ex-info (str "DSL contract: " label " " kw " does not resolve")
+                      {:pointer kw :kind label})))))
+
+(defn check-all [registered-commands]
+  (check-map "handler" agent-handlers)
+  ;; ... one per context group ...
+  :ok)
+```
+
+**Properties**:
+
+- **Generated, not hand-written.** The generator reads the same DSL manifests
+  as the interpreter, extracting every pointer type mechanically. New pointer
+  types are covered automatically — the generator just extracts them.
+- **Committed and diffed.** A stale contract file in git is a visible signal.
+  The pre-commit hook regenerates and fails if the committed file differs.
+- **Loaded at boot time.** `check-all` runs after the interpreter installs all
+  contexts. A stale pointer is a **loud boot failure**, not a silent skip.
+- **No handler bodies generated.** This is not code generation of behavior —
+  it's verification of pointer integrity. The interpreter still wires handlers
+  at runtime; the contract layer just confirms the pointers resolve.
+
+**What it catches** that a validation script misses:
+
+- `:handled-by` pointers on commands, queries, subscribers, middleware
+- `:stream-fn-impl` pointers on catalogue entries (e.g. provider API families)
+- State-machine guard/action symbols in `:handlers` namespaces
+- Saga step commands that must be registered on the bus
+
+**What it does NOT check** (by design):
+
+- Payload shape conformance (a handler accepting the wrong shape is still a
+  runtime malli error, not a contract-layer failure)
+- Behavioral correctness (the handler exists, but does it do the right thing?)
+
+This pattern restores the "drift is structurally impossible" guarantee from
+grammar-hosted bindings to data-hosted bindings, adapted to a dynamic
+language's load-time semantics instead of compile-time.
+
 ### 10.4 Over-Generation
 
 **Problem**: Generating code that's simpler to write by hand.
@@ -1542,7 +1625,7 @@ The full reference implementations — ANTLR grammar (`*.g4`), semantic model
 (records), extractor (parse tree → semantic model), generators (semantic model →
 JavaPoet or Roslyn source), and the generated domain classes — live in
 [`examples/java-antlr-minimal`](../examples/java-antlr-minimal) and
-[`examples/csharp-antlr-minimal`](../examples/csharp-antlr-minimal). Rather than reproduce
+[`examples/csharp-superpower-minimal`](../examples/csharp-superpower-minimal). Rather than reproduce
 ~300 lines of host code here, the pipeline is five stages:
 
 1. **Grammar** (`*.g4`) defines the concrete syntax; ANTLR produces the parser.
@@ -1658,7 +1741,7 @@ See [`TARGET_DSL.md` §1.1 & §5](TARGET_DSL.md) for the complete Target Profile
 | Language | Status & Target Profile (`TARGET_DSL.md`) | Carrier + validation | Derivation & Gates | Runnable Examples in `examples/` |
 |----------|-------------------------------------------|----------------------|--------------------|----------------------------------|
 | **Java 21++ (17+)** | `java_21pp` (§5.2) | text DSL · ANTLR 4 — or YAML/JSON data · SnakeYAML, Jackson | JavaPoet — or reflection + `JavacTask` AST gates + JSpecify/NullAway | [`java-antlr-minimal`](../examples/java-antlr-minimal/README.md), [`java-yaml-gates`](../examples/java-yaml-gates/README.md) |
-| **C# 13 / .NET 10** | `csharp_13_core`, `csharp_13_qa`, `csharp_13_win_compiler` (§5.3) | text DSL · ANTLR 4 (`Antlr4BuildTasks`), Roslyn `AdditionalFiles` — or YAML/JSON data · `YamlDotNet`, `System.Text.Json` | Roslyn `SyntaxFactory`, `IIncrementalGenerator` (`CA1416`) — or reflection + Roslyn `CSharpSyntaxTree.ParseText` gates | [`csharp-antlr-minimal`](../examples/csharp-antlr-minimal/README.md), [`csharp-roslyn-sourcegen`](../examples/csharp-roslyn-sourcegen/README.md), [`csharp-yaml-gates`](../examples/csharp-yaml-gates/README.md) |
+| **C# 13 / .NET 10** | `csharp_13_core`, `csharp_13_qa`, `csharp_13_win_compiler` (§5.3) | Pure .NET (zero Java): text DSL · `Superpower`/`Pidgin`/`Parlot`/`Farkle`, Roslyn `AdditionalFiles` — or YAML/JSON data · `YamlDotNet`, `System.Text.Json` | Roslyn `SyntaxFactory`, `IIncrementalGenerator` (`CA1416`) — or reflection + Roslyn `CSharpSyntaxTree.ParseText` gates | [`csharp-superpower-minimal`](../examples/csharp-superpower-minimal/README.md), [`csharp-roslyn-sourcegen`](../examples/csharp-roslyn-sourcegen/README.md), [`csharp-yaml-gates`](../examples/csharp-yaml-gates/README.md) |
 | **Python 3.12+** | `python_312` (§5.1) | text DSL · Lark, ANTLR 4 — or TOML/JSON data · `tomllib`, dataclasses | `ast` / template emitter — or `importlib` + `ast.walk` gates + `mypy --strict` | [`python-toml-gates`](../examples/python-toml-gates/README.md), [`tools/check_all_grammars.py`](../tools/check_all_grammars.py) |
 | **Clojure / Lisp** | *(Data-hosted EDN)* | **EDN data · malli, clojure.spec (no parser)** | **interpretation, or macros** | [`clojure-edn-minimal`](../examples/clojure-edn-minimal/README.md), [`clojure-edn-contexts`](../examples/clojure-edn-contexts/README.md) |
 | **Rust 1.96+** | `rust_196` (§5.6) | text DSL · pest, nom — or YAML/JSON data · `serde`, `schemars` | Rust emitter, `quote` / proc-macros + `cargo test` + `clippy -D warnings` | Specified in [`TARGET_DSL.md` §5.6](TARGET_DSL.md) |
