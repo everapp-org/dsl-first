@@ -136,8 +136,8 @@ public sealed class SourceGeneratorAndEmittersTests
 
         Assert.Single(xunitArtifacts);
         Assert.Single(nunitArtifacts);
-        Assert.Contains("[TestFixture]", nunitArtifacts[0].Content, StringComparison.Ordinal);
-        Assert.Contains("[Test]", nunitArtifacts[0].Content, StringComparison.Ordinal);
+        Assert.Contains("[global::NUnit.Framework.TestFixture]", nunitArtifacts[0].Content, StringComparison.Ordinal);
+        Assert.Contains("[global::NUnit.Framework.Test]", nunitArtifacts[0].Content, StringComparison.Ordinal);
 
         var trees = codeArtifacts.Concat(xunitArtifacts)
             .Select(a => CSharpSyntaxTree.ParseText(a.Content, path: a.FileName))
@@ -547,6 +547,176 @@ public sealed class SourceGeneratorAndEmittersTests
             """;
 
         AssertCompilesEndToEndThroughCodeEmitterTestsAndSourceGenerator(dsl, "framework-shadowing.dsl");
+    }
+
+    [Fact]
+    public void ModelNamedTestsDoesNotCollideWithGeneratedTestNamespace()
+    {
+        // Repro 1 from PR #6 re-review #3.
+        const string dsl = """
+            domain D {
+              level l {
+                model Tests {
+                  states { a, b }
+                  initial a
+                  transitions { a -> b on go }
+                }
+              }
+            }
+            """;
+
+        AssertCompilesEndToEndThroughCodeEmitterTestsAndSourceGenerator(dsl, "model-named-tests.dsl");
+    }
+
+    [Fact]
+    public void ModelsNamedXunitAndNUnitDoNotShadowTestFrameworks()
+    {
+        // Repro 2 from PR #6 re-review #3 (both xUnit and NUnit).
+        const string xunitDsl = """
+            domain D {
+              level l {
+                model Xunit {
+                  states { a, b }
+                  initial a
+                  transitions { a -> b on go }
+                }
+              }
+            }
+            """;
+        AssertCompilesEndToEndThroughCodeEmitterTestsAndSourceGenerator(xunitDsl, "model-named-xunit.dsl");
+
+        const string nunitDsl = """
+            domain D {
+              level l {
+                model NUnit {
+                  states { a, b }
+                  initial a
+                  transitions { a -> b on go }
+                }
+              }
+            }
+            """;
+        const string nunitStub = """
+            #nullable enable
+            namespace NUnit.Framework
+            {
+                [global::System.AttributeUsage(global::System.AttributeTargets.Class)]
+                public sealed class TestFixtureAttribute : global::System.Attribute { }
+                [global::System.AttributeUsage(global::System.AttributeTargets.Method)]
+                public sealed class TestAttribute : global::System.Attribute { }
+                public static class Is
+                {
+                    public static object True => new object();
+                    public static object Null => new object();
+                    public static object EqualTo(object? expected) => new object();
+                    public static class Not
+                    {
+                        public static object EqualTo(object? expected) => new object();
+                    }
+                }
+                public static class Does
+                {
+                    public static object Contain(string expected) => new object();
+                }
+                public static class Assert
+                {
+                    public static void That(object? actual, object constraint) { }
+                    public static T? Throws<T>(global::System.Action code) where T : global::System.Exception => null;
+                }
+            }
+            """;
+
+        CompilationResult compiled = KernelDslParser.Compile(nunitDsl, "model-named-nunit.dsl");
+        Assert.True(compiled.Success);
+        var codeArtifacts = CSharpCodeEmitter.Emit(compiled.Document!);
+        var nunitArtifacts = TestSuiteEmitter.Emit(compiled.Document!, TestFrameworkKind.NUnit);
+
+        var trees = codeArtifacts.Concat(nunitArtifacts)
+            .Select(a => CSharpSyntaxTree.ParseText(a.Content, path: a.FileName))
+            .Append(CSharpSyntaxTree.ParseText(nunitStub, path: "NUnitStub.cs"))
+            .ToArray();
+        var compilation = CSharpCompilation.Create(
+            "NUnitShadowCheck",
+            trees,
+            GetCoreMetadataReferences(),
+            StrictCompilationOptions());
+        using var ms = new MemoryStream();
+        var emit = compilation.Emit(ms);
+        Assert.True(emit.Success, string.Join("\n", emit.Diagnostics));
+    }
+
+    [Fact]
+    public void Section52CoverageTestsNonInitialStatesComplexGuardsTriggerParamsAndExecutesAllGeneratedTests()
+    {
+        // Repro 3 from PR #6 re-review #3: multi-hop transitions, complex guard `if amount > 0`,
+        // `else` fallback, trigger parameter `pay(amount)`, and final-state refusal.
+        const string dsl = """
+            domain Billing2 {
+              level l {
+                model Order {
+                  states { a, b, c, closed }
+                  initial a
+                  final closed
+                  transitions {
+                    a -> b on go
+                    b -> c on pay(amount)
+                      if amount > 0
+                      else b
+                      emits OrderPaid
+                    * -> closed on cancel
+                  }
+                }
+              }
+            }
+            """;
+
+        CompilationResult compiled = KernelDslParser.Compile(dsl, "section52.dsl");
+        Assert.True(compiled.Success, string.Join("\n", compiled.Diagnostics.Select(d => d.FormatMsBuild())));
+
+        var codeArtifacts = CSharpCodeEmitter.Emit(compiled.Document!);
+        var xunitArtifacts = TestSuiteEmitter.Emit(compiled.Document!, TestFrameworkKind.XUnit);
+
+        string orderCode = codeArtifacts.Single(a => a.FileName.EndsWith(".Order.g.cs", StringComparison.Ordinal)).Content;
+        string orderTests = xunitArtifacts.Single().Content;
+
+        // 1. Trigger parameter `amount` is preserved in the generated method signature.
+        Assert.Contains("public OrderState Pay(object? amount = null)", orderCode, StringComparison.Ordinal);
+
+        // 2. Complex guard `amount > 0` generates a real guard property & runtime check (not silently omitted).
+        Assert.Contains("GuardAmountGt0", orderCode, StringComparison.Ordinal);
+
+        // 3. Non-initial transition `b -> c on pay`, its false-guard branch, wildcard transitions, and final-state refusals are all tested.
+        Assert.Contains("Transition_1_A_To_B_On_Go_Succeeds", orderTests, StringComparison.Ordinal);
+        Assert.Contains("Transition_2_B_To_C_On_Pay_Succeeds", orderTests, StringComparison.Ordinal);
+        Assert.Contains("Transition_2_B_On_Pay_WhenGuardFalse", orderTests, StringComparison.Ordinal);
+        Assert.Contains("FinalState_Closed_Refuses_Go", orderTests, StringComparison.Ordinal);
+        Assert.Contains("FinalState_Closed_Refuses_Pay", orderTests, StringComparison.Ordinal);
+        Assert.Contains("FinalState_Closed_Refuses_Cancel", orderTests, StringComparison.Ordinal);
+
+        // 4. Compile generated production code + generated xUnit tests into an assembly and EXECUTE EVERY generated [Fact]!
+        var trees = codeArtifacts.Concat(xunitArtifacts)
+            .Select(a => CSharpSyntaxTree.ParseText(a.Content, path: a.FileName))
+            .ToArray();
+        var compilation = CSharpCompilation.Create(
+            "Section52RuntimeExecCheck",
+            trees,
+            GetCoreMetadataReferences(),
+            StrictCompilationOptions());
+        using var ms = new MemoryStream();
+        var emit = compilation.Emit(ms);
+        Assert.True(emit.Success, string.Join("\n", emit.Diagnostics));
+
+        var asm = System.Reflection.Assembly.Load(ms.ToArray());
+        Type testType = asm.GetType("Everapp.Generated.Billing2.Tests.OrderGeneratedTests")!;
+        object instance = Activator.CreateInstance(testType)!;
+        var factMethods = testType.GetMethods()
+            .Where(m => m.GetCustomAttributes(typeof(FactAttribute), inherit: false).Length > 0)
+            .ToList();
+        Assert.True(factMethods.Count >= 11, $"Expected >= 11 generated tests, got {factMethods.Count}.");
+        foreach (var method in factMethods)
+        {
+            method.Invoke(instance, null);
+        }
     }
 
     private static void AssertCompilesEndToEndThroughCodeEmitterTestsAndSourceGenerator(string dsl, string fileName)

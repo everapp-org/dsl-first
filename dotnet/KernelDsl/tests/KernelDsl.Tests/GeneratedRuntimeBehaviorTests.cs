@@ -24,14 +24,14 @@ public sealed class GeneratedRuntimeBehaviorTests
         Assert.Equal(InvoiceState.Sent, invoice.Send());
         Assert.Contains(invoice.EmittedEvents, e => e is InvoiceSent);
 
-        // Sent -> Paid with guard FALSE falls back to `else Sent` and does NOT emit InvoicePaid
+        // Sent -> Paid with guard FALSE falls back to `else Sent` and does NOT emit InvoicePaid (preserving `amount` param)
         invoice.GuardPaymentCoversTotal = () => false;
-        Assert.Equal(InvoiceState.Sent, invoice.ReceivePayment());
+        Assert.Equal(InvoiceState.Sent, invoice.ReceivePayment(amount: 10m));
         Assert.DoesNotContain(invoice.EmittedEvents, e => e is InvoicePaid);
 
         // Sent -> Paid with guard TRUE transitions to Paid and emits InvoicePaid
         invoice.GuardPaymentCoversTotal = () => true;
-        Assert.Equal(InvoiceState.Paid, invoice.ReceivePayment());
+        Assert.Equal(InvoiceState.Paid, invoice.ReceivePayment(amount: 100m));
         Assert.Contains(invoice.EmittedEvents, e => e is InvoicePaid);
 
         // Final state Paid refuses all triggers (including wildcard `cancel`)

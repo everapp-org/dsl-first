@@ -42,6 +42,10 @@ internal sealed class SymbolScope
     public string Reserve(string preferredIdentifier, string? rawFallback = null)
     {
         string cleanPreferred = NamingHelpers.StripLeadingAt(preferredIdentifier);
+        if (cleanPreferred.Length == 0)
+        {
+            cleanPreferred = "Item";
+        }
         if (_used.Add(cleanPreferred))
         {
             return NamingHelpers.EscapeIfKeyword(cleanPreferred);
@@ -121,11 +125,16 @@ internal sealed record GuardSymbolNames(string PropertyName, string PartialHookN
 
 internal sealed record ActionSymbolNames(string PropertyName, string PartialHookName, string InvokerName);
 
+internal sealed record TriggerSignature(
+    string MethodName,
+    bool IsMultiTarget,
+    IReadOnlyList<string> ParameterNames);
+
 /// <summary>
 /// Shared, collision-free C# identifier mapping coordinated across ALL input <see cref="KernelDocument"/>s
 /// in a compilation/CLI batch, consumed identically by <see cref="CSharpCodeEmitter"/> and <see cref="TestSuiteEmitter"/>.
-/// Every emitted namespace, type, member, enum value, helper type, and filename is reserved through
-/// a unified <see cref="SymbolScope"/> so CS0076/CS0101/CS0102/CS0111/CS0114/CS0542/CS8785 are impossible.
+/// Every emitted namespace, child test namespace, type, member, enum value, helper type, and filename is reserved through
+/// a unified <see cref="SymbolScope"/> so CS0076/CS0101/CS0102/CS0111/CS0114/CS0138/CS0426/CS0542/CS8785 are impossible.
 /// </summary>
 internal sealed class CompilationNameMap
 {
@@ -137,9 +146,6 @@ internal sealed class CompilationNameMap
 
     public static CompilationNameMap Build(IReadOnlyList<KernelDocument> documents, EmitOptions? options)
     {
-        // Coordinate domain namespaces across ALL input documents so cross-file collisions
-        // (e.g. a.dsl `domain foo_bar` + b.dsl `domain fooBar`, or two files both declaring `domain D`)
-        // never overwrite files or collide on Roslyn AddSource hintNames / C# namespaces.
         var domainScope = new SymbolScope();
         var entries = new List<(int DocIndex, int DomainIndex, DomainDecl Domain, string Key)>();
         for (int docIdx = 0; docIdx < documents.Count; docIdx++)
@@ -179,6 +185,7 @@ internal sealed class DomainNameMap
 {
     public string DomainName { get; }
     public string Namespace { get; }
+    public string TestNamespace { get; }
     public string? WiringDescriptorName { get; }
     public string? WiringsClassName { get; }
     private readonly Dictionary<ModelDecl, ModelNameMap> _models;
@@ -188,6 +195,7 @@ internal sealed class DomainNameMap
     private DomainNameMap(
         string domainName,
         string ns,
+        string testNamespace,
         string? wiringDescriptorName,
         string? wiringsClassName,
         Dictionary<ModelDecl, ModelNameMap> models,
@@ -196,6 +204,7 @@ internal sealed class DomainNameMap
     {
         DomainName = domainName;
         Namespace = ns;
+        TestNamespace = testNamespace;
         WiringDescriptorName = wiringDescriptorName;
         WiringsClassName = wiringsClassName;
         _models = models;
@@ -209,9 +218,9 @@ internal sealed class DomainNameMap
 
     public static DomainNameMap Build(DomainDecl domain, string domainCsName, string ns)
     {
-        // ONE shared collision domain for EVERY top-level type emitted in this namespace:
+        // ONE shared collision domain for EVERY top-level type AND child namespace segment emitted in `ns`:
         // model classes, transition-rule records, state enums, enum extensions,
-        // service helper types (5 per service), event records, and wiring types.
+        // service helper types (5 per service), event records, wiring types, and the child Tests namespace.
         var typeScope = new SymbolScope();
 
         var statefulModels = domain.Levels.SelectMany(l => l.Models)
@@ -298,6 +307,11 @@ internal sealed class DomainNameMap
             wiringsClassName = typeScope.Reserve($"{dClean}Wirings");
         }
 
+        // 7. Reserve child test namespace segment in the SAME namespace scope so `model Tests`
+        //    never collides with `namespace <ns>.Tests` (prevents CS0101).
+        string testNsSegment = NamingHelpers.StripLeadingAt(typeScope.Reserve("Tests"));
+        string testNamespace = $"{ns}.{testNsSegment}";
+
         var models = new Dictionary<ModelDecl, ModelNameMap>();
         for (int i = 0; i < statefulModels.Count; i++)
         {
@@ -314,6 +328,7 @@ internal sealed class DomainNameMap
         return new DomainNameMap(
             domainCsName,
             ns,
+            testNamespace,
             wiringDescriptorName,
             wiringsClassName,
             models,
@@ -332,7 +347,7 @@ internal sealed class ModelNameMap
     public string? CurrentStateAliasName { get; }
     public EquatableArray<TransitionDecl> ExpandedTransitions { get; }
     public Dictionary<string, string> StateMembers { get; }
-    public Dictionary<string, string> TriggerMethods { get; }
+    public Dictionary<string, TriggerSignature> Triggers { get; }
     public Dictionary<string, GuardSymbolNames> Guards { get; }
     public Dictionary<string, ActionSymbolNames> Actions { get; }
 
@@ -345,7 +360,7 @@ internal sealed class ModelNameMap
         string? currentStateAliasName,
         EquatableArray<TransitionDecl> expandedTransitions,
         Dictionary<string, string> stateMembers,
-        Dictionary<string, string> triggerMethods,
+        Dictionary<string, TriggerSignature> triggers,
         Dictionary<string, GuardSymbolNames> guards,
         Dictionary<string, ActionSymbolNames> actions)
     {
@@ -357,7 +372,7 @@ internal sealed class ModelNameMap
         CurrentStateAliasName = currentStateAliasName;
         ExpandedTransitions = expandedTransitions;
         StateMembers = stateMembers;
-        TriggerMethods = triggerMethods;
+        Triggers = triggers;
         Guards = guards;
         Actions = actions;
     }
@@ -370,13 +385,9 @@ internal sealed class ModelNameMap
         string enumExtensionsName,
         EquatableArray<TransitionDecl> expanded)
     {
-        // Enum member scope: reserve C#-reserved enumerator `value__` (CS0076).
         var enumScope = new SymbolScope(NamingHelpers.ReservedEnumMembers);
         var stateMembers = NamingHelpers.ReserveGroupInScope(model.States!.States.Select(s => s.Name), enumScope);
 
-        // Class member scope: ONE shared collision domain for EVERY member emitted inside `class <Model>`,
-        // including the enclosing class name (CS0542), inherited System.Object members (CS0114/CS0108),
-        // built-in runtime members, state property, trigger methods, guard members, and action members.
         var reservedClassMembers = new List<string>(NamingHelpers.InheritedObjectMembers)
         {
             NamingHelpers.StripLeadingAt(className),
@@ -392,13 +403,55 @@ internal sealed class ModelNameMap
         string stateProp = memberScope.Reserve(desiredStateProp, model.States.StateFieldName);
         string? currentStateAlias = memberScope.TryReserveExact("CurrentState") ? "CurrentState" : null;
 
-        // Reserve all trigger methods in the shared class member scope.
-        var triggers = expanded.Select(t => t.Trigger).Distinct(StringComparer.Ordinal).ToList();
-        var triggerMethods = NamingHelpers.ReserveGroupInScope(triggers, memberScope);
+        // Group transitions by trigger to determine multi-target status and preserved parameter lists.
+        var triggerGroups = new Dictionary<string, List<TransitionDecl>>(StringComparer.Ordinal);
+        var triggerOrder = new List<string>();
+        foreach (TransitionDecl t in expanded)
+        {
+            if (!triggerGroups.TryGetValue(t.Trigger, out List<TransitionDecl>? list))
+            {
+                list = new List<TransitionDecl>();
+                triggerGroups[t.Trigger] = list;
+                triggerOrder.Add(t.Trigger);
+            }
+            list.Add(t);
+        }
 
-        // Reserve complete emitted guard member names (Guard*, OnCheck*, Evaluate*) in the SAME member scope.
+        var triggerMethodNames = NamingHelpers.ReserveGroupInScope(triggerOrder, memberScope);
+        var triggers = new Dictionary<string, TriggerSignature>(StringComparer.Ordinal);
+        foreach (string trig in triggerOrder)
+        {
+            List<TransitionDecl> rows = triggerGroups[trig];
+            bool isMultiTarget = CSharpCodeEmitter.IsMultiTargetTrigger(rows);
+
+            // Preserve trigger parameters (ordered distinct names across rows, disambiguated against `target`/`previous`).
+            var paramScope = new SymbolScope(isMultiTarget ? new[] { "target", "previous" } : new[] { "previous" });
+            var rawParams = new List<string>();
+            var seenParams = new HashSet<string>(StringComparer.Ordinal);
+            foreach (TransitionDecl row in rows)
+            {
+                foreach (NameRef p in row.Parameters)
+                {
+                    if (seenParams.Add(p.Name))
+                    {
+                        rawParams.Add(p.Name);
+                    }
+                }
+            }
+            var csParams = new List<string>(rawParams.Count);
+            foreach (string rawParam in rawParams)
+            {
+                string camel = NamingHelpers.ToCamelCase(rawParam);
+                csParams.Add(paramScope.Reserve(camel, rawParam));
+            }
+
+            triggers[trig] = new TriggerSignature(triggerMethodNames[trig], isMultiTarget, csParams);
+        }
+
+        // Reserve complete emitted guard member names (Guard*, OnCheck*, Evaluate*) for EVERY non-empty
+        // condition — BOTH single-identifier predicates AND complex expressions (e.g. `amount > 0`).
         var guardKeys = expanded
-            .Where(t => NamingHelpers.IsSingleIdentifier(t.Condition))
+            .Where(t => !string.IsNullOrWhiteSpace(t.Condition))
             .Select(t => t.Condition!.Trim())
             .Distinct(StringComparer.Ordinal)
             .OrderBy(s => s, StringComparer.Ordinal)
@@ -406,10 +459,11 @@ internal sealed class ModelNameMap
         var guards = new Dictionary<string, GuardSymbolNames>(StringComparer.Ordinal);
         foreach (string rawGuard in guardKeys)
         {
-            string baseSuffix = NamingHelpers.StripLeadingAt(NamingHelpers.ToPascalCase(rawGuard));
-            string propName = memberScope.ReservePrefixed("Guard", baseSuffix, rawGuard);
-            string hookName = memberScope.ReservePrefixed("OnCheck", baseSuffix, rawGuard);
-            string evalName = memberScope.ReservePrefixed("Evaluate", baseSuffix, rawGuard);
+            string baseSuffix = NamingHelpers.ConditionToIdentifierSuffix(rawGuard);
+            string? rawFallback = NamingHelpers.IsSingleIdentifier(rawGuard) ? rawGuard : null;
+            string propName = memberScope.ReservePrefixed("Guard", baseSuffix, rawFallback);
+            string hookName = memberScope.ReservePrefixed("OnCheck", baseSuffix, rawFallback);
+            string evalName = memberScope.ReservePrefixed("Evaluate", baseSuffix, rawFallback);
             guards[rawGuard] = new GuardSymbolNames(propName, hookName, evalName);
         }
 
@@ -439,7 +493,7 @@ internal sealed class ModelNameMap
             currentStateAlias,
             expanded,
             stateMembers,
-            triggerMethods,
+            triggers,
             guards,
             actions);
     }
@@ -549,18 +603,105 @@ internal static class NamingHelpers
         return sb.Length > 0 ? EscapeIfKeyword(sb.ToString()) : identifier;
     }
 
+    public static string ToCamelCase(string identifier)
+    {
+        string pascal = StripLeadingAt(ToPascalCase(identifier));
+        if (string.IsNullOrEmpty(pascal))
+        {
+            return pascal;
+        }
+        string camel = char.ToLowerInvariant(pascal[0]) + pascal.Substring(1);
+        return EscapeIfKeyword(camel);
+    }
+
+    /// <summary>
+    /// Converts any non-empty condition expression (named predicate or arbitrary expression such as
+    /// <c>amount &gt; 0</c>) into a clean, deterministic PascalCase identifier suffix.
+    /// </summary>
+    public static string ConditionToIdentifierSuffix(string condition)
+    {
+        string trimmed = condition.Trim();
+        if (IsSingleIdentifier(trimmed))
+        {
+            return StripLeadingAt(ToPascalCase(trimmed));
+        }
+
+        var sb = new StringBuilder(trimmed.Length + 8);
+        int i = 0;
+        bool upperNext = true;
+        while (i < trimmed.Length)
+        {
+            char c = trimmed[i];
+            if ((c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9'))
+            {
+                sb.Append(upperNext ? char.ToUpperInvariant(c) : c);
+                upperNext = false;
+                i++;
+                continue;
+            }
+
+            string? opWord = null;
+            if (i + 1 < trimmed.Length)
+            {
+                string two = trimmed.Substring(i, 2);
+                opWord = two switch
+                {
+                    ">=" => "Gte",
+                    "<=" => "Lte",
+                    "==" => "Eq",
+                    "!=" => "Neq",
+                    "&&" => "And",
+                    "||" => "Or",
+                    _ => null
+                };
+                if (opWord is not null)
+                {
+                    sb.Append(opWord);
+                    upperNext = true;
+                    i += 2;
+                    continue;
+                }
+            }
+
+            opWord = c switch
+            {
+                '>' => "Gt",
+                '<' => "Lt",
+                '!' => "Not",
+                '=' => "Eq",
+                '+' => "Plus",
+                '-' => "Minus",
+                '*' => "Mul",
+                '/' => "Div",
+                '%' => "Mod",
+                _ => null
+            };
+            if (opWord is not null)
+            {
+                sb.Append(opWord);
+            }
+            upperNext = true;
+            i++;
+        }
+
+        string result = sb.ToString();
+        if (result.Length == 0)
+        {
+            return "Condition";
+        }
+        if (result[0] >= '0' && result[0] <= '9')
+        {
+            result = "Cond" + result;
+        }
+        return result;
+    }
+
     public static string EscapeIfKeyword(string identifier) =>
         CSharpKeywords.Contains(identifier) ? "@" + identifier : identifier;
 
     public static string StripLeadingAt(string identifier) =>
         identifier.StartsWith("@", StringComparison.Ordinal) ? identifier.Substring(1) : identifier;
 
-    /// <summary>
-    /// Reserves a group of raw keys inside a shared <see cref="SymbolScope"/>:
-    /// non-colliding keys get their clean PascalCase name first, exact verbatim PascalCase matches
-    /// claim their name next inside colliding groups, and remaining colliding keys fall back to
-    /// their raw DSL identifier (preserving underscores) or numbered <c>_2</c>, <c>_3</c> suffixes.
-    /// </summary>
     public static Dictionary<string, string> ReserveGroupInScope(
         IEnumerable<string> rawKeys,
         SymbolScope scope,
@@ -594,7 +735,6 @@ internal static class NamingHelpers
 
         var map = new Dictionary<string, string>(StringComparer.Ordinal);
 
-        // Pass 1: non-colliding groups get their clean PascalCase name when available in scope.
         foreach (string raw in distinct)
         {
             string pascal = baseNameSelector(raw);
@@ -605,7 +745,6 @@ internal static class NamingHelpers
             }
         }
 
-        // Pass 1b: inside colliding groups, verbatim PascalCase matches claim their name first.
         foreach (string raw in distinct)
         {
             if (map.ContainsKey(raw))
@@ -621,7 +760,6 @@ internal static class NamingHelpers
             }
         }
 
-        // Pass 2: disambiguate remaining colliding or already-reserved names inside the shared scope.
         foreach (string raw in distinct)
         {
             if (map.ContainsKey(raw))

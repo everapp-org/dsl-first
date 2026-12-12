@@ -211,7 +211,9 @@ public static class CSharpCodeEmitter
 
         var classMembers = new List<MemberDeclarationSyntax>
         {
-            ParseMemberDeclaration($"public {enumName} {statePropName} {{ get; private set; }} = {enumName}.{initialMember};")!
+            ParseMemberDeclaration($"public {enumName} {statePropName} {{ get; private set; }} = {enumName}.{initialMember};")!,
+            ParseMemberDeclaration($"public {modelName}() : this({enumName}.{initialMember}) {{ }}")!,
+            ParseMemberDeclaration($"public {modelName}({enumName} initialState) {{ this.{statePropName} = initialState; }}")!
         };
 
         if (modelNames.CurrentStateAliasName is not null)
@@ -277,8 +279,7 @@ public static class CSharpCodeEmitter
         foreach (string trigger in triggerOrder)
         {
             List<TransitionDecl> rows = triggerGroups[trigger];
-            bool isMultiTarget = IsMultiTargetTrigger(rows);
-            classMembers.Add(BuildTriggerMethod(domainNames, modelNames, trigger, rows, isMultiTarget));
+            classMembers.Add(BuildTriggerMethod(domainNames, modelNames, trigger, rows));
         }
 
         foreach (var kv in modelNames.Guards)
@@ -350,17 +351,31 @@ public static class CSharpCodeEmitter
         DomainNameMap domainNames,
         ModelNameMap modelNames,
         string trigger,
-        List<TransitionDecl> rows,
-        bool isMultiTarget)
+        List<TransitionDecl> rows)
     {
         string enumName = modelNames.EnumName;
         string statePropName = modelNames.StatePropertyName;
-        string methodName = modelNames.TriggerMethods[trigger];
-        var sb = new StringBuilder();
-
-        if (isMultiTarget)
+        TriggerSignature sig = modelNames.Triggers[trigger];
+        string methodName = sig.MethodName;
+        var paramDecls = new List<string>();
+        if (sig.IsMultiTarget)
         {
-            sb.Append($"public {enumName} {methodName}({enumName} target)\n{{\n");
+            paramDecls.Add($"{enumName} target");
+        }
+        foreach (string paramName in sig.ParameterNames)
+        {
+            paramDecls.Add($"object? {paramName} = null");
+        }
+        string paramList = string.Join(", ", paramDecls);
+
+        var sb = new StringBuilder();
+        if (sig.IsMultiTarget)
+        {
+            sb.Append($"public {enumName} {methodName}({paramList})\n{{\n");
+            foreach (string paramName in sig.ParameterNames)
+            {
+                sb.Append($"    _ = {paramName};\n");
+            }
             sb.Append($"    var previous = {statePropName};\n");
             sb.Append($"    switch (({statePropName}, target))\n    {{\n");
             var emittedCases = new HashSet<(string, string)>();
@@ -381,7 +396,11 @@ public static class CSharpCodeEmitter
         }
         else
         {
-            sb.Append($"public {enumName} {methodName}()\n{{\n");
+            sb.Append($"public {enumName} {methodName}({paramList})\n{{\n");
+            foreach (string paramName in sig.ParameterNames)
+            {
+                sb.Append($"    _ = {paramName};\n");
+            }
             sb.Append($"    var previous = {statePropName};\n");
             sb.Append($"    switch ({statePropName})\n    {{\n");
             foreach (TransitionDecl row in rows)
@@ -410,7 +429,7 @@ public static class CSharpCodeEmitter
         string triggerLit = NamingHelpers.EscapeStringLiteral(row.Trigger);
         string modelLit = NamingHelpers.EscapeStringLiteral(NamingHelpers.StripLeadingAt(modelNames.ClassName));
 
-        if (NamingHelpers.IsSingleIdentifier(row.Condition))
+        if (!string.IsNullOrWhiteSpace(row.Condition))
         {
             string guardKey = row.Condition!.Trim();
             GuardSymbolNames g = modelNames.Guards[guardKey];
