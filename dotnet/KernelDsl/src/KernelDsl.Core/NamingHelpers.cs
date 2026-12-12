@@ -122,34 +122,57 @@ internal sealed record GuardSymbolNames(string PropertyName, string PartialHookN
 internal sealed record ActionSymbolNames(string PropertyName, string PartialHookName, string InvokerName);
 
 /// <summary>
-/// Shared, collision-free C# identifier mapping for a <see cref="KernelDocument"/>,
-/// consumed identically by <see cref="CSharpCodeEmitter"/> and <see cref="TestSuiteEmitter"/>.
-/// Every emitted C# namespace, type, member, enum value, and helper type is reserved through
-/// a single <see cref="SymbolScope"/> per scope so CS0101/CS0102/CS0111/CS0542 are impossible.
+/// Shared, collision-free C# identifier mapping coordinated across ALL input <see cref="KernelDocument"/>s
+/// in a compilation/CLI batch, consumed identically by <see cref="CSharpCodeEmitter"/> and <see cref="TestSuiteEmitter"/>.
+/// Every emitted namespace, type, member, enum value, helper type, and filename is reserved through
+/// a unified <see cref="SymbolScope"/> so CS0076/CS0101/CS0102/CS0111/CS0114/CS0542/CS8785 are impossible.
 /// </summary>
-internal sealed class DocumentNameMap
+internal sealed class CompilationNameMap
 {
-    private readonly Dictionary<DomainDecl, DomainNameMap> _domains;
+    private readonly Dictionary<(int DocIndex, int DomainIndex), DomainNameMap> _domains;
 
-    private DocumentNameMap(Dictionary<DomainDecl, DomainNameMap> domains) => _domains = domains;
+    private CompilationNameMap(Dictionary<(int DocIndex, int DomainIndex), DomainNameMap> domains) => _domains = domains;
 
-    public DomainNameMap ForDomain(DomainDecl domain) => _domains[domain];
+    public DomainNameMap ForDomain(int docIndex, int domainIndex) => _domains[(docIndex, domainIndex)];
 
-    public static DocumentNameMap Build(KernelDocument document, EmitOptions? options)
+    public static CompilationNameMap Build(IReadOnlyList<KernelDocument> documents, EmitOptions? options)
     {
+        // Coordinate domain namespaces across ALL input documents so cross-file collisions
+        // (e.g. a.dsl `domain foo_bar` + b.dsl `domain fooBar`, or two files both declaring `domain D`)
+        // never overwrite files or collide on Roslyn AddSource hintNames / C# namespaces.
         var domainScope = new SymbolScope();
-        var domainIds = NamingHelpers.ReserveGroupInScope(document.Domains.Select(d => d.Name), domainScope);
-        var map = new Dictionary<DomainDecl, DomainNameMap>();
-        foreach (DomainDecl domain in document.Domains)
+        var entries = new List<(int DocIndex, int DomainIndex, DomainDecl Domain, string Key)>();
+        for (int docIdx = 0; docIdx < documents.Count; docIdx++)
         {
-            string domainCs = domainIds[domain.Name];
+            KernelDocument doc = documents[docIdx];
+            for (int domIdx = 0; domIdx < doc.Domains.Count; domIdx++)
+            {
+                DomainDecl dom = doc.Domains[domIdx];
+                entries.Add((docIdx, domIdx, dom, $"{docIdx}:{domIdx}::{dom.Name}"));
+            }
+        }
+
+        var domainIds = NamingHelpers.ReserveGroupInScope(
+            entries.Select(e => e.Key),
+            domainScope,
+            baseNameSelector: key => NamingHelpers.ToPascalCase(ExtractSuffix(key)),
+            rawFallbackSelector: ExtractSuffix);
+
+        var map = new Dictionary<(int DocIndex, int DomainIndex), DomainNameMap>();
+        foreach (var (docIdx, domIdx, dom, key) in entries)
+        {
+            string domainCs = domainIds[key];
             string domainNs = options?.RootNamespace is not null && !string.IsNullOrWhiteSpace(options.RootNamespace)
                 ? $"{options.RootNamespace.Trim()}.{NamingHelpers.StripLeadingAt(domainCs)}"
                 : $"Everapp.Generated.{NamingHelpers.StripLeadingAt(domainCs)}";
-            map[domain] = DomainNameMap.Build(domain, domainCs, domainNs);
+            map[(docIdx, domIdx)] = DomainNameMap.Build(dom, domainCs, domainNs);
         }
-        return new DocumentNameMap(map);
+
+        return new CompilationNameMap(map);
     }
+
+    internal static string ExtractSuffix(string key) =>
+        key.Substring(key.IndexOf("::", StringComparison.Ordinal) + 2);
 }
 
 internal sealed class DomainNameMap
@@ -201,8 +224,8 @@ internal sealed class DomainNameMap
         var modelClassByKey = NamingHelpers.ReserveGroupInScope(
             modelKeys,
             typeScope,
-            baseNameSelector: key => NamingHelpers.ToPascalCase(ExtractSuffix(key)),
-            rawFallbackSelector: ExtractSuffix);
+            baseNameSelector: key => NamingHelpers.ToPascalCase(CompilationNameMap.ExtractSuffix(key)),
+            rawFallbackSelector: CompilationNameMap.ExtractSuffix);
 
         // 2. Reserve each model's state enum name in the SAME namespace scope.
         var enumRawByModel = new Dictionary<ModelDecl, string>();
@@ -214,8 +237,8 @@ internal sealed class DomainNameMap
         var enumNameByKey = NamingHelpers.ReserveGroupInScope(
             enumKeys,
             typeScope,
-            baseNameSelector: key => NamingHelpers.ToPascalCase(ExtractSuffix(key)),
-            rawFallbackSelector: ExtractSuffix);
+            baseNameSelector: key => NamingHelpers.ToPascalCase(CompilationNameMap.ExtractSuffix(key)),
+            rawFallbackSelector: CompilationNameMap.ExtractSuffix);
 
         // 3. Reserve every model's generated helper types (TransitionRule record + Enum Extensions class).
         var ruleRecordByModel = new Dictionary<ModelDecl, string>();
@@ -233,8 +256,8 @@ internal sealed class DomainNameMap
         var serviceBaseNames = NamingHelpers.ReserveGroupInScope(
             allServices.Select((s, i) => $"{i}::{s.Name}"),
             new SymbolScope(),
-            baseNameSelector: key => NamingHelpers.ToPascalCase(ExtractSuffix(key)),
-            rawFallbackSelector: ExtractSuffix);
+            baseNameSelector: key => NamingHelpers.ToPascalCase(CompilationNameMap.ExtractSuffix(key)),
+            rawFallbackSelector: CompilationNameMap.ExtractSuffix);
         var services = new Dictionary<ServiceDecl, ServiceNameMap>();
         for (int i = 0; i < allServices.Count; i++)
         {
@@ -297,9 +320,6 @@ internal sealed class DomainNameMap
             services,
             eventNames);
     }
-
-    private static string ExtractSuffix(string key) =>
-        key.Substring(key.IndexOf("::", StringComparison.Ordinal) + 2);
 }
 
 internal sealed class ModelNameMap
@@ -350,14 +370,14 @@ internal sealed class ModelNameMap
         string enumExtensionsName,
         EquatableArray<TransitionDecl> expanded)
     {
-        // Enum member scope (one collision domain for all states of this model)
-        var enumScope = new SymbolScope();
+        // Enum member scope: reserve C#-reserved enumerator `value__` (CS0076).
+        var enumScope = new SymbolScope(NamingHelpers.ReservedEnumMembers);
         var stateMembers = NamingHelpers.ReserveGroupInScope(model.States!.States.Select(s => s.Name), enumScope);
 
-        // Class member scope: ONE shared collision domain for EVERY member emitted inside `class <Model>`:
-        // class name itself (prevents CS0542), built-in runtime members, state property, trigger methods,
-        // guard properties/partial hooks/evaluators, and action properties/partial hooks/invokers.
-        var memberScope = new SymbolScope(new[]
+        // Class member scope: ONE shared collision domain for EVERY member emitted inside `class <Model>`,
+        // including the enclosing class name (CS0542), inherited System.Object members (CS0114/CS0108),
+        // built-in runtime members, state property, trigger methods, guard members, and action members.
+        var reservedClassMembers = new List<string>(NamingHelpers.InheritedObjectMembers)
         {
             NamingHelpers.StripLeadingAt(className),
             "_emittedEvents",
@@ -365,7 +385,8 @@ internal sealed class ModelNameMap
             "TransitionTable",
             "AllowedTargets",
             "OnTransitioned"
-        });
+        };
+        var memberScope = new SymbolScope(reservedClassMembers);
 
         string desiredStateProp = NamingHelpers.ResolveStatePropertyName(model);
         string stateProp = memberScope.Reserve(desiredStateProp, model.States.StateFieldName);
@@ -480,6 +501,19 @@ internal sealed class ServiceNameMap
 
 internal static class NamingHelpers
 {
+    internal static readonly string[] ReservedEnumMembers = { "value__" };
+
+    internal static readonly string[] InheritedObjectMembers =
+    {
+        "Equals",
+        "Finalize",
+        "GetHashCode",
+        "GetType",
+        "MemberwiseClone",
+        "ReferenceEquals",
+        "ToString"
+    };
+
     private static readonly HashSet<string> CSharpKeywords = new(StringComparer.Ordinal)
     {
         "abstract", "as", "base", "bool", "break", "byte", "case", "catch", "char", "checked",

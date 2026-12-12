@@ -30,6 +30,16 @@ public sealed class SourceGeneratorAndEmittersTests
         public override SourceText GetText(CancellationToken cancellationToken = default) => _text;
     }
 
+    private static CSharpCompilationOptions StrictCompilationOptions() =>
+        new(
+            OutputKind.DynamicallyLinkedLibrary,
+            generalDiagnosticOption: ReportDiagnostic.Error,
+            specificDiagnosticOptions: new Dictionary<string, ReportDiagnostic>
+            {
+                ["CS1701"] = ReportDiagnostic.Suppress,
+                ["CS1702"] = ReportDiagnostic.Suppress
+            });
+
     private static MetadataReference[] GetCoreMetadataReferences()
     {
         string tpa = (string)(AppContext.GetData("TRUSTED_PLATFORM_ASSEMBLIES")
@@ -391,6 +401,154 @@ public sealed class SourceGeneratorAndEmittersTests
         AssertCompilesEndToEndThroughCodeEmitterTestsAndSourceGenerator(dsl, "helper-type-collision.dsl");
     }
 
+    [Fact]
+    public void CrossFileDomainCollisionsAreCoordinatedInCliAndSourceGenerator()
+    {
+        // Repro 1 from PR #6 re-review (+ identical domain name across two files).
+        const string aDsl = """
+            domain foo_bar {
+              level l {
+                model M {
+                  states { a }
+                  initial a
+                }
+              }
+            }
+            """;
+        const string bDsl = """
+            domain fooBar {
+              level l {
+                model M {
+                  states { b }
+                  initial b
+                }
+              }
+            }
+            """;
+        const string cDsl = """
+            domain fooBar {
+              level l {
+                model M {
+                  states { c }
+                  initial c
+                }
+              }
+            }
+            """;
+
+        // 1. CLI directory emission must write all distinct files without overwriting.
+        string tempRoot = Path.Combine(Path.GetTempPath(), $"kernel-dsl-crossfile-{Guid.NewGuid():N}");
+        try
+        {
+            string inDir = Path.Combine(tempRoot, "in");
+            string codeOut = Path.Combine(tempRoot, "code");
+            string testsOut = Path.Combine(tempRoot, "tests");
+            string docsOut = Path.Combine(tempRoot, "docs");
+            Directory.CreateDirectory(inDir);
+            File.WriteAllText(Path.Combine(inDir, "a.dsl"), aDsl);
+            File.WriteAllText(Path.Combine(inDir, "b.dsl"), bDsl);
+            File.WriteAllText(Path.Combine(inDir, "c.dsl"), cDsl);
+
+            var stdout = new StringWriter();
+            var stderr = new StringWriter();
+            Assert.Equal(0, Everapp.KernelDsl.Cli.Program.Run(new[] { "emit-code", inDir, "--out", codeOut }, stdout, stderr));
+            Assert.Equal(0, Everapp.KernelDsl.Cli.Program.Run(new[] { "emit-tests", inDir, "--out", testsOut }, stdout, stderr));
+            Assert.Equal(0, Everapp.KernelDsl.Cli.Program.Run(new[] { "emit-docs", inDir, "--out", docsOut }, stdout, stderr));
+
+            string[] codeFiles = Directory.GetFiles(codeOut, "*.g.cs");
+            string[] testFiles = Directory.GetFiles(testsOut, "*.g.cs");
+            string[] docFiles = Directory.GetFiles(docsOut, "*.md");
+            Assert.Equal(6, codeFiles.Length);
+            Assert.Equal(3, testFiles.Length);
+            Assert.Equal(3, docFiles.Length);
+
+            var cliTrees = codeFiles.Concat(testFiles)
+                .Select(p => CSharpSyntaxTree.ParseText(File.ReadAllText(p), path: p))
+                .ToArray();
+            var cliComp = CSharpCompilation.Create(
+                "CrossFileCliCompile",
+                cliTrees,
+                GetCoreMetadataReferences(),
+                StrictCompilationOptions());
+            using var ms = new MemoryStream();
+            var emit = cliComp.Emit(ms);
+            Assert.True(emit.Success, string.Join("\n", emit.Diagnostics));
+        }
+        finally
+        {
+            if (Directory.Exists(tempRoot))
+            {
+                Directory.Delete(tempRoot, recursive: true);
+            }
+        }
+
+        // 2. Source generator across multiple .dsl files must emit all 6 trees with 0 diagnostics (no CS8785).
+        GeneratorDriver driver = CSharpGeneratorDriver.Create(
+            generators: new[] { new KernelDslIncrementalGenerator().AsSourceGenerator() },
+            additionalTexts: new AdditionalText[]
+            {
+                new InMemoryAdditionalText("models/a.dsl", aDsl),
+                new InMemoryAdditionalText("models/b.dsl", bDsl),
+                new InMemoryAdditionalText("models/c.dsl", cDsl)
+            });
+        var baseComp = CSharpCompilation.Create(
+            "CrossFileSourceGenCheck",
+            Array.Empty<SyntaxTree>(),
+            GetCoreMetadataReferences(),
+            StrictCompilationOptions());
+        driver = driver.RunGeneratorsAndUpdateCompilation(baseComp, out Compilation outputComp, out ImmutableArray<Diagnostic> genDiags);
+        Assert.Empty(genDiags);
+        Assert.Equal(6, driver.GetRunResult().GeneratedTrees.Length);
+        Assert.Empty(outputComp.GetDiagnostics().Where(d => d.Severity is DiagnosticSeverity.Error or DiagnosticSeverity.Warning));
+    }
+
+    [Fact]
+    public void ReservedEnumMemberValueUnderscoresAvoidsCS0076()
+    {
+        // Repro 2 from PR #6 re-review.
+        const string dsl = """
+            domain D {
+              level l {
+                model M {
+                  states { Value, value__ }
+                  initial Value
+                  transitions { Value -> value__ on go }
+                }
+              }
+            }
+            """;
+
+        AssertCompilesEndToEndThroughCodeEmitterTestsAndSourceGenerator(dsl, "reserved-enum-value.dsl");
+    }
+
+    [Fact]
+    public void FrameworkTypeNamesAndInheritedObjectMembersDoNotShadowOrHide()
+    {
+        // Repro 3 from PR #6 re-review (+ other System types and System.Object methods under WarningsAsErrors).
+        const string dsl = """
+            domain D {
+              level l {
+                model M {
+                  states { a, b }
+                  initial a
+                  transitions {
+                    a -> b on go
+                      if ok
+                      emits Action, Func, List, IReadOnlyList, InvalidOperationException, ArgumentOutOfRangeException, StringComparison, Array
+                      do x
+                    b -> a on to_string
+                    a -> a on equals
+                    b -> b on get_hash_code
+                    a -> b on get_type
+                  }
+                }
+              }
+            }
+            """;
+
+        AssertCompilesEndToEndThroughCodeEmitterTestsAndSourceGenerator(dsl, "framework-shadowing.dsl");
+    }
+
     private static void AssertCompilesEndToEndThroughCodeEmitterTestsAndSourceGenerator(string dsl, string fileName)
     {
         CompilationResult compiled = KernelDslParser.Compile(dsl, fileName);
@@ -412,10 +570,10 @@ public sealed class SourceGeneratorAndEmittersTests
             "EndToEndCollisionCheck",
             trees,
             GetCoreMetadataReferences(),
-            new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary));
+            StrictCompilationOptions());
         using var ms = new MemoryStream();
         var emit = compilation.Emit(ms);
-        Assert.True(emit.Success, string.Join("\n", emit.Diagnostics.Where(d => d.Severity == DiagnosticSeverity.Error)));
+        Assert.True(emit.Success, string.Join("\n", emit.Diagnostics));
 
         GeneratorDriver driver = CSharpGeneratorDriver.Create(
             generators: new[] { new KernelDslIncrementalGenerator().AsSourceGenerator() },
@@ -424,9 +582,9 @@ public sealed class SourceGeneratorAndEmittersTests
             "EndToEndSourceGenCheck",
             Array.Empty<SyntaxTree>(),
             GetCoreMetadataReferences(),
-            new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary));
+            StrictCompilationOptions());
         driver.RunGeneratorsAndUpdateCompilation(baseComp, out Compilation outputComp, out ImmutableArray<Diagnostic> genDiags);
         Assert.Empty(genDiags);
-        Assert.Empty(outputComp.GetDiagnostics().Where(d => d.Severity == DiagnosticSeverity.Error));
+        Assert.Empty(outputComp.GetDiagnostics().Where(d => d.Severity is DiagnosticSeverity.Error or DiagnosticSeverity.Warning));
     }
 }

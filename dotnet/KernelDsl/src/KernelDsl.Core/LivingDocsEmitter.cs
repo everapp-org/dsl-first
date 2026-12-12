@@ -12,20 +12,31 @@ namespace Everapp.KernelDsl;
 /// </summary>
 public static class LivingDocsEmitter
 {
-    public static IReadOnlyList<GeneratedArtifact> Emit(KernelDocument document)
+    public static IReadOnlyList<GeneratedArtifact> Emit(KernelDocument document) =>
+        Emit(new[] { document });
+
+    public static IReadOnlyList<GeneratedArtifact> Emit(IReadOnlyList<KernelDocument> documents)
     {
         var artifacts = new List<GeneratedArtifact>();
-        var docScope = new SymbolScope();
-        var domainFiles = NamingHelpers.ReserveGroupInScope(document.Domains.Select(d => d.Name), docScope);
-        foreach (DomainDecl domain in document.Domains)
+        var fileScope = new SymbolScope();
+        CompilationNameMap compNames = CompilationNameMap.Build(documents, options: null);
+
+        for (int docIdx = 0; docIdx < documents.Count; docIdx++)
         {
-            string fileStem = NamingHelpers.StripLeadingAt(domainFiles[domain.Name]);
-            artifacts.Add(EmitDomainDoc(domain, fileStem, document.FilePath));
+            KernelDocument document = documents[docIdx];
+            for (int domIdx = 0; domIdx < document.Domains.Count; domIdx++)
+            {
+                DomainDecl domain = document.Domains[domIdx];
+                DomainNameMap domainNames = compNames.ForDomain(docIdx, domIdx);
+                string fileStem = NamingHelpers.StripLeadingAt(domainNames.DomainName);
+                string fileName = fileScope.ReserveFileName(fileStem, ".md");
+                artifacts.Add(EmitDomainDoc(domain, fileName, document.FilePath));
+            }
         }
         return artifacts;
     }
 
-    private static GeneratedArtifact EmitDomainDoc(DomainDecl domain, string fileStem, string sourcePath)
+    private static GeneratedArtifact EmitDomainDoc(DomainDecl domain, string fileName, string sourcePath)
     {
         var sb = new StringBuilder();
         sb.Append($"<!-- GENERATED from {sourcePath} by KernelDsl LivingDocsEmitter. Do not edit. -->\n\n");
@@ -92,7 +103,7 @@ public static class LivingDocsEmitter
             sb.Append('\n');
         }
 
-        return new GeneratedArtifact($"{fileStem}.md", sb.ToString());
+        return new GeneratedArtifact(fileName, sb.ToString());
     }
 
     private static void AppendModelSection(StringBuilder sb, ModelDecl model)

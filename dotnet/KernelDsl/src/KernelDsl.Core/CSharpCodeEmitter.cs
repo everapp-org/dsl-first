@@ -11,67 +11,78 @@ namespace Everapp.KernelDsl;
 #endif
 
 /// <summary>
-/// Emits deterministic, pure-LF, collision-free C# 13 source files from a validated Kernel DSL v1.3
-/// <see cref="KernelDocument"/> using Roslyn <c>SyntaxFactory</c> and <c>NormalizeWhitespace(eol: "\n")</c>.
+/// Emits deterministic, pure-LF, collision-free C# 13 source files from one or more validated
+/// Kernel DSL v1.3 <see cref="KernelDocument"/>s using Roslyn <c>SyntaxFactory</c> and
+/// <c>NormalizeWhitespace(eol: "\n")</c>.
+/// All framework references use <c>global::</c> so user-declared types (e.g. <c>emits Action</c>)
+/// can never shadow <c>System.*</c> types.
 /// </summary>
 public static class CSharpCodeEmitter
 {
-    public static IReadOnlyList<GeneratedArtifact> Emit(KernelDocument document, EmitOptions? options = null)
+    public static IReadOnlyList<GeneratedArtifact> Emit(KernelDocument document, EmitOptions? options = null) =>
+        Emit(new[] { document }, options);
+
+    public static IReadOnlyList<GeneratedArtifact> Emit(IReadOnlyList<KernelDocument> documents, EmitOptions? options = null)
     {
         var artifacts = new List<GeneratedArtifact>();
         var fileScope = new SymbolScope();
-        DocumentNameMap docNames = DocumentNameMap.Build(document, options);
+        CompilationNameMap compNames = CompilationNameMap.Build(documents, options);
 
-        foreach (DomainDecl domain in document.Domains)
+        for (int docIdx = 0; docIdx < documents.Count; docIdx++)
         {
-            DomainNameMap domainNames = docNames.ForDomain(domain);
-            string ns = domainNames.Namespace;
-            string domainFilePrefix = NamingHelpers.StripLeadingAt(domainNames.DomainName);
-
-            var emittedEventRawNames = new HashSet<string>(StringComparer.Ordinal);
-            var orderedEventCsNames = new List<string>();
-
-            foreach (LevelDecl level in domain.Levels)
+            KernelDocument document = documents[docIdx];
+            for (int domIdx = 0; domIdx < document.Domains.Count; domIdx++)
             {
-                foreach (ModelDecl model in level.Models)
+                DomainDecl domain = document.Domains[domIdx];
+                DomainNameMap domainNames = compNames.ForDomain(docIdx, domIdx);
+                string ns = domainNames.Namespace;
+                string domainFilePrefix = NamingHelpers.StripLeadingAt(domainNames.DomainName);
+
+                var emittedEventRawNames = new HashSet<string>(StringComparer.Ordinal);
+                var orderedEventCsNames = new List<string>();
+
+                foreach (LevelDecl level in domain.Levels)
                 {
-                    if (model.States is null || model.States.States.IsEmpty)
+                    foreach (ModelDecl model in level.Models)
                     {
-                        continue;
-                    }
-
-                    ModelNameMap modelNames = domainNames.ForModel(model);
-                    artifacts.Add(EmitStateEnumFile(domain, domainFilePrefix, fileScope, model, modelNames, ns, document.FilePath));
-
-                    foreach (TransitionDecl t in modelNames.ExpandedTransitions)
-                    {
-                        foreach (NameRef ev in t.Emits)
+                        if (model.States is null || model.States.States.IsEmpty)
                         {
-                            if (emittedEventRawNames.Add(ev.Name))
+                            continue;
+                        }
+
+                        ModelNameMap modelNames = domainNames.ForModel(model);
+                        artifacts.Add(EmitStateEnumFile(domain, domainFilePrefix, fileScope, model, modelNames, ns, document.FilePath));
+
+                        foreach (TransitionDecl t in modelNames.ExpandedTransitions)
+                        {
+                            foreach (NameRef ev in t.Emits)
                             {
-                                orderedEventCsNames.Add(domainNames.EventNames[ev.Name]);
+                                if (emittedEventRawNames.Add(ev.Name))
+                                {
+                                    orderedEventCsNames.Add(domainNames.EventNames[ev.Name]);
+                                }
                             }
                         }
+
+                        artifacts.Add(EmitModelFile(domain, domainFilePrefix, fileScope, domainNames, model, modelNames, ns, document.FilePath));
                     }
 
-                    artifacts.Add(EmitModelFile(domain, domainFilePrefix, fileScope, domainNames, model, modelNames, ns, document.FilePath));
+                    foreach (ServiceDecl service in level.Services)
+                    {
+                        ServiceNameMap svcNames = domainNames.ForService(service);
+                        artifacts.Add(EmitServiceCatalogFile(domain, domainFilePrefix, fileScope, service, svcNames, ns, document.FilePath));
+                    }
                 }
 
-                foreach (ServiceDecl service in level.Services)
+                if (orderedEventCsNames.Count > 0)
                 {
-                    ServiceNameMap svcNames = domainNames.ForService(service);
-                    artifacts.Add(EmitServiceCatalogFile(domain, domainFilePrefix, fileScope, service, svcNames, ns, document.FilePath));
+                    artifacts.Add(EmitDomainEventsFile(domain, domainFilePrefix, fileScope, orderedEventCsNames, ns, document.FilePath));
                 }
-            }
 
-            if (orderedEventCsNames.Count > 0)
-            {
-                artifacts.Add(EmitDomainEventsFile(domain, domainFilePrefix, fileScope, orderedEventCsNames, ns, document.FilePath));
-            }
-
-            if (!domain.Wirings.IsEmpty)
-            {
-                artifacts.Add(EmitDomainWiringsFile(domain, domainFilePrefix, fileScope, domainNames, ns, document.FilePath));
+                if (!domain.Wirings.IsEmpty)
+                {
+                    artifacts.Add(EmitDomainWiringsFile(domain, domainFilePrefix, fileScope, domainNames, ns, document.FilePath));
+                }
             }
         }
 
@@ -131,7 +142,7 @@ public static class CSharpCodeEmitter
                     : NamingHelpers.EscapeStringLiteral(s.LiteralValue ?? "");
                 toWire.Append($"    {enumName}.{member} => {rhs},\n");
             }
-            toWire.Append($"    _ => throw new ArgumentOutOfRangeException(nameof(state), state, null)\n}};");
+            toWire.Append($"    _ => throw new global::System.ArgumentOutOfRangeException(nameof(state), state, null)\n}};");
             extMethods.Add(ParseMemberDeclaration(toWire.ToString())!);
 
             var tryParse = new StringBuilder();
@@ -166,7 +177,7 @@ public static class CSharpCodeEmitter
 
         string content = FormatCompilationUnit(
             ns,
-            new[] { "System" },
+            Array.Empty<string>(),
             members,
             $"// <auto-generated/> Derived from {sourcePath} (domain {domain.Name}, model {model.Name}) — do not edit.");
 
@@ -195,7 +206,7 @@ public static class CSharpCodeEmitter
         var topMembers = new List<MemberDeclarationSyntax>
         {
             ParseMemberDeclaration(
-                $"public sealed record {ruleRecordName}({enumName} From, {enumName} To, string Trigger, string? Condition, {enumName}? ElseTarget, IReadOnlyList<string> Emits, IReadOnlyList<string> Actions);")!
+                $"public sealed record {ruleRecordName}({enumName} From, {enumName} To, string Trigger, string? Condition, {enumName}? ElseTarget, global::System.Collections.Generic.IReadOnlyList<string> Emits, global::System.Collections.Generic.IReadOnlyList<string> Actions);")!
         };
 
         var classMembers = new List<MemberDeclarationSyntax>
@@ -208,11 +219,11 @@ public static class CSharpCodeEmitter
             classMembers.Add(ParseMemberDeclaration($"public {enumName} {modelNames.CurrentStateAliasName} => {statePropName};")!);
         }
 
-        classMembers.Add(ParseMemberDeclaration("private readonly List<object> _emittedEvents = new();")!);
-        classMembers.Add(ParseMemberDeclaration("public IReadOnlyList<object> EmittedEvents => _emittedEvents;")!);
+        classMembers.Add(ParseMemberDeclaration("private readonly global::System.Collections.Generic.List<object> _emittedEvents = new();")!);
+        classMembers.Add(ParseMemberDeclaration("public global::System.Collections.Generic.IReadOnlyList<object> EmittedEvents => _emittedEvents;")!);
 
         var tableSb = new StringBuilder();
-        tableSb.Append($"public static IReadOnlyList<{ruleRecordName}> TransitionTable {{ get; }} = new {ruleRecordName}[]\n{{\n");
+        tableSb.Append($"public static global::System.Collections.Generic.IReadOnlyList<{ruleRecordName}> TransitionTable {{ get; }} = new {ruleRecordName}[]\n{{\n");
         foreach (TransitionDecl t in expanded)
         {
             string fromVal = $"{enumName}.{modelNames.StateMembers[t.Source]}";
@@ -221,10 +232,10 @@ public static class CSharpCodeEmitter
             string condLit = t.Condition is null ? "null" : NamingHelpers.EscapeStringLiteral(t.Condition);
             string elseLit = t.ElseTarget is null ? "null" : $"{enumName}.{modelNames.StateMembers[t.ElseTarget]}";
             string emitsArr = t.Emits.IsEmpty
-                ? "Array.Empty<string>()"
+                ? "global::System.Array.Empty<string>()"
                 : $"new string[] {{ {string.Join(", ", t.Emits.Select(e => NamingHelpers.EscapeStringLiteral(e.Name)))} }}";
             string actionsArr = t.Actions.IsEmpty
-                ? "Array.Empty<string>()"
+                ? "global::System.Array.Empty<string>()"
                 : $"new string[] {{ {string.Join(", ", t.Actions.Select(a => NamingHelpers.EscapeStringLiteral(a.Name)))} }}";
             tableSb.Append($"    new {ruleRecordName}({fromVal}, {toVal}, {trigLit}, {condLit}, {elseLit}, {emitsArr}, {actionsArr}),\n");
         }
@@ -233,12 +244,12 @@ public static class CSharpCodeEmitter
 
         classMembers.Add(ParseMemberDeclaration(
             $$"""
-            public IReadOnlyList<{{enumName}}> AllowedTargets(string trigger)
+            public global::System.Collections.Generic.IReadOnlyList<{{enumName}}> AllowedTargets(string trigger)
             {
-                var results = new List<{{enumName}}>();
+                var results = new global::System.Collections.Generic.List<{{enumName}}>();
                 foreach (var rule in TransitionTable)
                 {
-                    if (rule.From == {{statePropName}} && string.Equals(rule.Trigger, trigger, StringComparison.Ordinal))
+                    if (rule.From == {{statePropName}} && string.Equals(rule.Trigger, trigger, global::System.StringComparison.Ordinal))
                     {
                         if (!results.Contains(rule.To))
                         {
@@ -273,7 +284,7 @@ public static class CSharpCodeEmitter
         foreach (var kv in modelNames.Guards)
         {
             GuardSymbolNames g = kv.Value;
-            classMembers.Add(ParseMemberDeclaration($"public Func<bool>? {g.PropertyName} {{ get; set; }}")!);
+            classMembers.Add(ParseMemberDeclaration($"public global::System.Func<bool>? {g.PropertyName} {{ get; set; }}")!);
             classMembers.Add(ParseMemberDeclaration($"partial void {g.PartialHookName}(ref bool allowed);")!);
             classMembers.Add(ParseMemberDeclaration(
                 $$"""
@@ -293,7 +304,7 @@ public static class CSharpCodeEmitter
         foreach (var kv in modelNames.Actions)
         {
             ActionSymbolNames a = kv.Value;
-            classMembers.Add(ParseMemberDeclaration($"public Action? {a.PropertyName} {{ get; set; }}")!);
+            classMembers.Add(ParseMemberDeclaration($"public global::System.Action? {a.PropertyName} {{ get; set; }}")!);
             classMembers.Add(ParseMemberDeclaration($"partial void {a.PartialHookName}();")!);
             classMembers.Add(ParseMemberDeclaration(
                 $$"""
@@ -314,7 +325,7 @@ public static class CSharpCodeEmitter
 
         string content = FormatCompilationUnit(
             ns,
-            new[] { "System", "System.Collections.Generic" },
+            Array.Empty<string>(),
             topMembers,
             $"// <auto-generated/> Derived from {sourcePath} (domain {domain.Name}, model {model.Name}) — do not edit.");
 
@@ -365,7 +376,7 @@ public static class CSharpCodeEmitter
                 AppendTransitionBody(sb, domainNames, modelNames, row);
             }
             sb.Append("        default:\n");
-            sb.Append($"            throw new InvalidOperationException($\"Cannot '{trigger}' from state '{{{statePropName}}}' to '{{target}}'.\");\n");
+            sb.Append($"            throw new global::System.InvalidOperationException($\"Cannot '{trigger}' from state '{{{statePropName}}}' to '{{target}}'.\");\n");
             sb.Append("    }\n}");
         }
         else
@@ -380,7 +391,7 @@ public static class CSharpCodeEmitter
                 AppendTransitionBody(sb, domainNames, modelNames, row);
             }
             sb.Append("        default:\n");
-            sb.Append($"            throw new InvalidOperationException($\"Cannot '{trigger}' from state '{{{statePropName}}}'.\");\n");
+            sb.Append($"            throw new global::System.InvalidOperationException($\"Cannot '{trigger}' from state '{{{statePropName}}}'.\");\n");
             sb.Append("    }\n}");
         }
 
@@ -414,7 +425,7 @@ public static class CSharpCodeEmitter
             else
             {
                 string condLit = NamingHelpers.EscapeStringLiteral(guardKey);
-                sb.Append($"                throw new InvalidOperationException($\"Guard {{{condLit}}} refused trigger {{{triggerLit}}} from state '{{previous}}'.\");\n");
+                sb.Append($"                throw new global::System.InvalidOperationException($\"Guard {{{condLit}}} refused trigger {{{triggerLit}}} from state '{{previous}}'.\");\n");
             }
             sb.Append("            }\n");
         }
@@ -481,7 +492,7 @@ public static class CSharpCodeEmitter
                 string? Reason,
                 bool ReturnsMany);
 
-            public sealed class {{svcNames.NotBuiltExceptionName}} : InvalidOperationException
+            public sealed class {{svcNames.NotBuiltExceptionName}} : global::System.InvalidOperationException
             {
                 public string OperationName { get; }
                 public string Reason { get; }
@@ -494,7 +505,7 @@ public static class CSharpCodeEmitter
                 }
             }
 
-            public sealed class {{svcNames.UnknownOperationExceptionName}} : InvalidOperationException
+            public sealed class {{svcNames.UnknownOperationExceptionName}} : global::System.InvalidOperationException
             {
                 public string OperationName { get; }
 
@@ -507,7 +518,7 @@ public static class CSharpCodeEmitter
 
             public static class {{svcNames.CatalogClassName}}
             {
-                public static IReadOnlyList<{{svcNames.DescriptorName}}> Operations { get; } = new {{svcNames.DescriptorName}}[]
+                public static global::System.Collections.Generic.IReadOnlyList<{{svcNames.DescriptorName}}> Operations { get; } = new {{svcNames.DescriptorName}}[]
                 {
             """);
 
@@ -532,7 +543,7 @@ public static class CSharpCodeEmitter
                 {
                     foreach (var op in Operations)
                     {
-                        if (string.Equals(op.Name, operationName, StringComparison.Ordinal))
+                        if (string.Equals(op.Name, operationName, global::System.StringComparison.Ordinal))
                         {
                             if (op.Status == {{svcNames.StatusEnumName}}.NotBuilt)
                             {
@@ -551,7 +562,7 @@ public static class CSharpCodeEmitter
 
         string content = FormatCompilationUnit(
             ns,
-            new[] { "System", "System.Collections.Generic" },
+            Array.Empty<string>(),
             members,
             $"// <auto-generated/> Service catalog derived from {sourcePath} (domain {domain.Name}, service {service.Name}) — do not edit.");
 
@@ -582,7 +593,7 @@ public static class CSharpCodeEmitter
 
             public static class {{wiringsClass}}
             {
-                public static IReadOnlyList<{{descriptor}}> All { get; } = new {{descriptor}}[]
+                public static global::System.Collections.Generic.IReadOnlyList<{{descriptor}}> All { get; } = new {{descriptor}}[]
                 {
             """);
 
@@ -605,7 +616,7 @@ public static class CSharpCodeEmitter
 
         string content = FormatCompilationUnit(
             ns,
-            new[] { "System.Collections.Generic" },
+            Array.Empty<string>(),
             members,
             $"// <auto-generated/> Wirings derived from {sourcePath} (domain {domain.Name}) — do not edit.");
 

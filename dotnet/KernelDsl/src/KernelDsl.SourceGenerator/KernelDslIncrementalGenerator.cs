@@ -108,22 +108,40 @@ public sealed class KernelDslIncrementalGenerator : IIncrementalGenerator
             })
             .WithTrackingName(CompileStepTrackingName);
 
-        context.RegisterSourceOutput(compiled, static (spc, result) =>
+        IncrementalValueProvider<ImmutableArray<CompilationResult>> allCompiled = compiled.Collect();
+
+        context.RegisterSourceOutput(allCompiled, static (spc, results) =>
         {
-            foreach (KernelDiagnostic diag in result.Diagnostics)
+            var validDocuments = new List<KernelDocument>();
+
+            foreach (CompilationResult result in results)
             {
-                DiagnosticDescriptor descriptor = Descriptors.TryGetValue(diag.Id, out DiagnosticDescriptor? found)
-                    ? found
-                    : SyntaxErrorDescriptor;
-                spc.ReportDiagnostic(Diagnostic.Create(descriptor, diag.Span.ToRoslynLocation(), diag.Message));
+                foreach (KernelDiagnostic diag in result.Diagnostics)
+                {
+                    DiagnosticDescriptor descriptor = Descriptors.TryGetValue(diag.Id, out DiagnosticDescriptor? found)
+                        ? found
+                        : SyntaxErrorDescriptor;
+                    spc.ReportDiagnostic(Diagnostic.Create(descriptor, diag.Span.ToRoslynLocation(), diag.Message));
+                }
+
+                if (result.Success && result.Document is not null)
+                {
+                    validDocuments.Add(result.Document);
+                }
             }
 
-            if (!result.Success || result.Document is null)
+            if (validDocuments.Count == 0)
             {
                 return;
             }
 
-            IReadOnlyList<GeneratedArtifact> artifacts = CSharpCodeEmitter.Emit(result.Document);
+            // Sort deterministically by normalized path so cross-file disambiguation is identical across OSes.
+            validDocuments.Sort(static (a, b) => string.Compare(
+                a.FilePath.Replace('\\', '/'),
+                b.FilePath.Replace('\\', '/'),
+                StringComparison.Ordinal));
+
+            IReadOnlyList<GeneratedArtifact> artifacts = CSharpCodeEmitter.Emit(validDocuments);
             foreach (GeneratedArtifact artifact in artifacts)
             {
                 spc.AddSource(artifact.FileName, SourceText.From(artifact.Content, Encoding.UTF8));

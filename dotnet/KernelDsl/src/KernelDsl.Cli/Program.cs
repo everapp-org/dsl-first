@@ -78,28 +78,23 @@ public static class Program
 
         Directory.CreateDirectory(outDir);
         var emitOptions = new EmitOptions(rootNamespace);
-        int written = 0;
 
-        foreach (KernelDocument doc in documents)
+        IReadOnlyList<GeneratedArtifact> artifacts = command switch
         {
-            IReadOnlyList<GeneratedArtifact> artifacts = command switch
-            {
-                "emit-code" => CSharpCodeEmitter.Emit(doc, emitOptions),
-                "emit-tests" => TestSuiteEmitter.Emit(doc, ParseFramework(frameworkArg), emitOptions),
-                "emit-docs" => LivingDocsEmitter.Emit(doc),
-                _ => throw new ArgumentException($"Unknown command '{command}'.")
-            };
+            "emit-code" => CSharpCodeEmitter.Emit(documents, emitOptions),
+            "emit-tests" => TestSuiteEmitter.Emit(documents, ParseFramework(frameworkArg), emitOptions),
+            "emit-docs" => LivingDocsEmitter.Emit(documents),
+            _ => throw new ArgumentException($"Unknown command '{command}'.")
+        };
 
-            foreach (GeneratedArtifact artifact in artifacts)
-            {
-                string dest = Path.Combine(outDir, artifact.FileName);
-                File.WriteAllText(dest, artifact.Content, Utf8NoBom);
-                stdout.WriteLine($"wrote {dest}");
-                written++;
-            }
+        foreach (GeneratedArtifact artifact in artifacts)
+        {
+            string dest = Path.Combine(outDir, artifact.FileName);
+            File.WriteAllText(dest, artifact.Content, Utf8NoBom);
+            stdout.WriteLine($"wrote {dest}");
         }
 
-        stdout.WriteLine($"OK: generated {written} file(s) from {files.Count} Kernel DSL v1.3 file(s).");
+        stdout.WriteLine($"OK: generated {artifacts.Count} file(s) from {files.Count} Kernel DSL v1.3 file(s).");
         return 0;
     }
 

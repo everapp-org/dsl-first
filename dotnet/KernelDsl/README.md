@@ -10,7 +10,7 @@ A first-class, production-grade, **100% pure-.NET** toolchain for the full [Kern
 | [`src/KernelDsl.SourceGenerator`](src/KernelDsl.SourceGenerator/KernelDsl.SourceGenerator.csproj) | `netstandard2.0` | Self-contained Roslyn `IIncrementalGenerator` consuming `<AdditionalFiles Include="**/*.dsl" />`, caching unchanged `.dsl` files across IDE edits (`IncrementalStepRunReason.Cached`), and reporting exact `.dsl` file/line/column diagnostics in Visual Studio, Rider, and `dotnet build` |
 | [`src/KernelDsl.Cli`](src/KernelDsl.Cli/KernelDsl.Cli.csproj) | `net10.0` (`dotnet tool`) | Cross-platform CLI (`check`, `emit-code`, `emit-tests`, `emit-docs`) with MSBuild-clickable `file(line,col): error KDSLxxx:` output |
 | [`samples/KernelDsl.SampleRuntime`](samples/KernelDsl.SampleRuntime/KernelDsl.SampleRuntime.csproj) | `net10.0` | Compiles the real repository v1.3 models ([`invoice.dsl`](../../examples/kernel-dsl-v1.3/invoice.dsl), [`device.dsl`](../../examples/kernel-dsl-v1.3/device.dsl), [`ikc4_tot.dsl`](../../examples/kernel-dsl-v1.3/ikc4_tot.dsl)) directly inside `csc` via `KernelDsl.SourceGenerator` |
-| [`tests/KernelDsl.Tests`](tests/KernelDsl.Tests/KernelDsl.Tests.csproj) | `net10.0` (xUnit) | 74 tests: full `check_kernel_grammar.py` parity (spec examples, 3 real v1.3 files, 7 valid, 20 invalid, 4 read checks), all §6 well-formedness planted failures (incl. wiring endpoint ambiguity), exact 99-row `ikc4_tot.dsl` expansion, unified `SymbolScope` collision-free C# emission, Roslyn cache-hit & diagnostic span checks, CRLF resilience, runtime behavior, and in-memory compilation of emitted test suites |
+| [`tests/KernelDsl.Tests`](tests/KernelDsl.Tests/KernelDsl.Tests.csproj) | `net10.0` (xUnit) | 77 tests: full `check_kernel_grammar.py` parity (spec examples, 3 real v1.3 files, 7 valid, 20 invalid, 4 read checks), all §6 well-formedness planted failures (incl. wiring endpoint ambiguity), exact 99-row `ikc4_tot.dsl` expansion, cross-file & unified `SymbolScope` collision-free C# emission (`value__`, `System.Object`, `global::` framework refs), Roslyn cache-hit & diagnostic span checks, CRLF resilience, runtime behavior, and in-memory compilation of emitted test suites |
 
 ## Quick Start
 
@@ -19,7 +19,7 @@ You need only the **.NET 10 SDK** (works identically on Windows, Linux, and macO
 ```bash
 cd dotnet/KernelDsl
 
-# Build all projects and run all 74 tests (including compiling invoice.dsl, device.dsl, and ikc4_tot.dsl)
+# Build all projects and run all 77 tests (including compiling invoice.dsl, device.dsl, and ikc4_tot.dsl)
 dotnet test
 
 # Validate any .dsl file or folder (MSBuild/VS/Rider clickable file(line,col) diagnostics)
