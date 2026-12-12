@@ -120,14 +120,14 @@ public static class TestSuiteEmitter
             }
             """)!);
 
-        // 2. Expanded transition count check
+        // 2. Expanded transition count check (xUnit2013-clean)
         string tableTest = methodScope.Reserve("TransitionTableMatchesExpandedModel");
         methods.Add(ParseMemberDeclaration(
             $$"""
             {{testAttr}}
             public void {{tableTest}}()
             {
-                {{FormatAssertEqual(framework, expanded.Count.ToString(), $"{qualModel}.TransitionTable.Count")}}
+                {{FormatAssertCount(framework, expanded.Count, $"{qualModel}.TransitionTable")}}
             }
             """)!);
 
@@ -208,16 +208,10 @@ public static class TestSuiteEmitter
         // 5. Full §5.2 transition coverage: ONE positive test for EVERY expanded transition
         //    (both initial and non-initial source states), plus ONE negative branch test for EVERY guarded transition.
         int idx = 0;
-        var seenMultiTargetPairs = new HashSet<(string Trigger, string Source, string Target)>();
         foreach (TransitionDecl t in expanded)
         {
             idx++;
             TriggerSignature sig = modelNames.Triggers[t.Trigger];
-            if (sig.IsMultiTarget && !seenMultiTargetPairs.Add((t.Trigger, t.Source, t.Target)))
-            {
-                continue;
-            }
-
             string methodName = sig.MethodName;
             string methodSuffix = NamingHelpers.StripLeadingAt(methodName);
             string srcMember = modelNames.StateMembers[t.Source];
@@ -225,6 +219,23 @@ public static class TestSuiteEmitter
             string targetMember = modelNames.StateMembers[t.Target];
             string targetSuffix = NamingHelpers.StripLeadingAt(targetMember);
             string call = sig.IsMultiTarget ? $"sut.{methodName}({qualEnum}.{targetMember})" : $"sut.{methodName}()";
+
+            // Count repeated actions per distinct action name so `do x, x` attaches one handler and asserts 2 invocations.
+            var actionExpectedCounts = new List<(string ActionName, int ExpectedCount)>();
+            var actionIndexByName = new Dictionary<string, int>(StringComparer.Ordinal);
+            foreach (NameRef act in t.Actions)
+            {
+                if (actionIndexByName.TryGetValue(act.Name, out int existingIdx))
+                {
+                    var cur = actionExpectedCounts[existingIdx];
+                    actionExpectedCounts[existingIdx] = (cur.ActionName, cur.ExpectedCount + 1);
+                }
+                else
+                {
+                    actionIndexByName[act.Name] = actionExpectedCounts.Count;
+                    actionExpectedCounts.Add((act.Name, 1));
+                }
+            }
 
             string posName = methodScope.Reserve($"Transition_{idx}_{srcSuffix}_To_{targetSuffix}_On_{methodSuffix}_Succeeds");
             var posSb = new StringBuilder();
@@ -235,9 +246,9 @@ public static class TestSuiteEmitter
                 GuardSymbolNames g = modelNames.Guards[t.Condition!.Trim()];
                 posSb.Append($"    sut.{g.PropertyName} = () => true;\n");
             }
-            for (int aIdx = 0; aIdx < t.Actions.Count; aIdx++)
+            for (int aIdx = 0; aIdx < actionExpectedCounts.Count; aIdx++)
             {
-                ActionSymbolNames a = modelNames.Actions[t.Actions[aIdx].Name];
+                ActionSymbolNames a = modelNames.Actions[actionExpectedCounts[aIdx].ActionName];
                 posSb.Append($"    int actionCount_{aIdx} = 0;\n");
                 posSb.Append($"    sut.{a.PropertyName} = () => actionCount_{aIdx}++;\n");
             }
@@ -246,16 +257,16 @@ public static class TestSuiteEmitter
             posSb.Append($"    {FormatAssertEqual(framework, $"{qualEnum}.{targetMember}", $"sut.{statePropName}")}\n");
             if (!t.Emits.IsEmpty)
             {
-                posSb.Append($"    {FormatAssertEqual(framework, t.Emits.Count.ToString(), "sut.EmittedEvents.Count")}\n");
+                posSb.Append($"    {FormatAssertCount(framework, t.Emits.Count, "sut.EmittedEvents")}\n");
                 for (int eIdx = 0; eIdx < t.Emits.Count; eIdx++)
                 {
                     string qualEvent = $"global::{codeNs}.{domainNames.EventNames[t.Emits[eIdx].Name]}";
                     posSb.Append($"    {FormatAssertTrue(framework, $"sut.EmittedEvents[{eIdx}] is {qualEvent}")}\n");
                 }
             }
-            for (int aIdx = 0; aIdx < t.Actions.Count; aIdx++)
+            for (int aIdx = 0; aIdx < actionExpectedCounts.Count; aIdx++)
             {
-                posSb.Append($"    {FormatAssertEqual(framework, "1", $"actionCount_{aIdx}")}\n");
+                posSb.Append($"    {FormatAssertEqual(framework, actionExpectedCounts[aIdx].ExpectedCount.ToString(), $"actionCount_{aIdx}")}\n");
             }
             posSb.Append("}");
             methods.Add(ParseMemberDeclaration(posSb.ToString())!);
@@ -273,7 +284,7 @@ public static class TestSuiteEmitter
                     string elseMember = modelNames.StateMembers[t.ElseTarget];
                     negSb.Append($"    var next = {call};\n");
                     negSb.Append($"    {FormatAssertEqual(framework, $"{qualEnum}.{elseMember}", "next")}\n");
-                    negSb.Append($"    {FormatAssertEqual(framework, "0", "sut.EmittedEvents.Count")}\n");
+                    negSb.Append($"    {FormatAssertCount(framework, 0, "sut.EmittedEvents")}\n");
                 }
                 else
                 {
@@ -389,6 +400,24 @@ public static class TestSuiteEmitter
         framework == TestFrameworkKind.XUnit
             ? $"global::Xunit.Assert.Null({expr});"
             : $"global::NUnit.Framework.Assert.That({expr}, global::NUnit.Framework.Is.Null);";
+
+    private static string FormatAssertCount(TestFrameworkKind framework, int expectedCount, string collectionExpr)
+    {
+        if (framework == TestFrameworkKind.XUnit)
+        {
+            return expectedCount switch
+            {
+                0 => $"global::Xunit.Assert.Empty({collectionExpr});",
+                1 => $"global::Xunit.Assert.Single({collectionExpr});",
+                _ => $"global::Xunit.Assert.Equal({expectedCount}, {collectionExpr}.Count);"
+            };
+        }
+        return expectedCount switch
+        {
+            0 => $"global::NUnit.Framework.Assert.That({collectionExpr}, global::NUnit.Framework.Is.Empty);",
+            _ => $"global::NUnit.Framework.Assert.That({collectionExpr}, global::NUnit.Framework.Has.Count.EqualTo({expectedCount}));"
+        };
+    }
 
     private static string FormatAssertThrows(TestFrameworkKind framework, string exType, string action) =>
         framework == TestFrameworkKind.XUnit

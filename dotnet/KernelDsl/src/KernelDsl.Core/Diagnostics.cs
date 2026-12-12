@@ -89,4 +89,5 @@ public static class DiagnosticIds
     public const string UnresolvedWiringEndpoint = "KDSL028";
     public const string MissingWiringField = "KDSL029";
     public const string WiringTypeMismatch = "KDSL030";
+    public const string DuplicateTransition = "KDSL031";
 }

@@ -221,6 +221,8 @@ public static class CSharpCodeEmitter
             classMembers.Add(ParseMemberDeclaration($"public {enumName} {modelNames.CurrentStateAliasName} => {statePropName};")!);
         }
 
+        classMembers.Add(ParseMemberDeclaration("private static readonly global::System.Collections.Generic.IReadOnlyDictionary<string, object?> EmptyTriggerArguments = new global::System.Collections.Generic.Dictionary<string, object?>(global::System.StringComparer.Ordinal);")!);
+        classMembers.Add(ParseMemberDeclaration("public global::System.Collections.Generic.IReadOnlyDictionary<string, object?> CurrentTriggerArguments { get; private set; } = EmptyTriggerArguments;")!);
         classMembers.Add(ParseMemberDeclaration("private readonly global::System.Collections.Generic.List<object> _emittedEvents = new();")!);
         classMembers.Add(ParseMemberDeclaration("public global::System.Collections.Generic.IReadOnlyList<object> EmittedEvents => _emittedEvents;")!);
 
@@ -286,17 +288,22 @@ public static class CSharpCodeEmitter
         {
             GuardSymbolNames g = kv.Value;
             classMembers.Add(ParseMemberDeclaration($"public global::System.Func<bool>? {g.PropertyName} {{ get; set; }}")!);
-            classMembers.Add(ParseMemberDeclaration($"partial void {g.PartialHookName}(ref bool allowed);")!);
+            classMembers.Add(ParseMemberDeclaration($"public global::System.Func<global::System.Collections.Generic.IReadOnlyDictionary<string, object?>, bool>? {g.WithArgsPropertyName} {{ get; set; }}")!);
+            classMembers.Add(ParseMemberDeclaration($"partial void {g.PartialHookName}(global::System.Collections.Generic.IReadOnlyDictionary<string, object?> args, ref bool allowed);")!);
             classMembers.Add(ParseMemberDeclaration(
                 $$"""
-                private bool {{g.EvaluatorName}}()
+                private bool {{g.EvaluatorName}}(global::System.Collections.Generic.IReadOnlyDictionary<string, object?> args)
                 {
+                    if ({{g.WithArgsPropertyName}} is not null)
+                    {
+                        return {{g.WithArgsPropertyName}}(args);
+                    }
                     if ({{g.PropertyName}} is not null)
                     {
                         return {{g.PropertyName}}();
                     }
                     bool allowed = true;
-                    {{g.PartialHookName}}(ref allowed);
+                    {{g.PartialHookName}}(args, ref allowed);
                     return allowed;
                 }
                 """)!);
@@ -362,57 +369,61 @@ public static class CSharpCodeEmitter
         {
             paramDecls.Add($"{enumName} target");
         }
-        foreach (string paramName in sig.ParameterNames)
+        foreach (var (_, csName) in sig.Parameters)
         {
-            paramDecls.Add($"object? {paramName} = null");
+            paramDecls.Add($"object? {csName} = null");
         }
         string paramList = string.Join(", ", paramDecls);
 
         var sb = new StringBuilder();
-        if (sig.IsMultiTarget)
+        sb.Append($"public {enumName} {methodName}({paramList})\n{{\n");
+        if (sig.Parameters.Count > 0)
         {
-            sb.Append($"public {enumName} {methodName}({paramList})\n{{\n");
-            foreach (string paramName in sig.ParameterNames)
+            sb.Append("    global::System.Collections.Generic.IReadOnlyDictionary<string, object?> triggerArgs = new global::System.Collections.Generic.Dictionary<string, object?>(global::System.StringComparer.Ordinal)\n    {\n");
+            foreach (var (rawName, csName) in sig.Parameters)
             {
-                sb.Append($"    _ = {paramName};\n");
+                sb.Append($"        [{NamingHelpers.EscapeStringLiteral(rawName)}] = {csName},\n");
             }
-            sb.Append($"    var previous = {statePropName};\n");
-            sb.Append($"    switch (({statePropName}, target))\n    {{\n");
-            var emittedCases = new HashSet<(string, string)>();
-            foreach (TransitionDecl row in rows)
-            {
-                if (!emittedCases.Add((row.Source, row.Target)))
-                {
-                    continue;
-                }
-                string src = modelNames.StateMembers[row.Source];
-                string dst = modelNames.StateMembers[row.Target];
-                sb.Append($"        case ({enumName}.{src}, {enumName}.{dst}):\n");
-                AppendTransitionBody(sb, domainNames, modelNames, row);
-            }
-            sb.Append("        default:\n");
-            sb.Append($"            throw new global::System.InvalidOperationException($\"Cannot '{trigger}' from state '{{{statePropName}}}' to '{{target}}'.\");\n");
-            sb.Append("    }\n}");
+            sb.Append("    };\n");
         }
         else
         {
-            sb.Append($"public {enumName} {methodName}({paramList})\n{{\n");
-            foreach (string paramName in sig.ParameterNames)
-            {
-                sb.Append($"    _ = {paramName};\n");
-            }
-            sb.Append($"    var previous = {statePropName};\n");
-            sb.Append($"    switch ({statePropName})\n    {{\n");
+            sb.Append("    global::System.Collections.Generic.IReadOnlyDictionary<string, object?> triggerArgs = EmptyTriggerArguments;\n");
+        }
+        sb.Append("    var previousArgs = CurrentTriggerArguments;\n");
+        sb.Append("    CurrentTriggerArguments = triggerArgs;\n");
+        sb.Append("    try\n    {\n");
+        sb.Append($"        var previous = {statePropName};\n");
+
+        if (sig.IsMultiTarget)
+        {
+            sb.Append($"        switch (({statePropName}, target))\n        {{\n");
             foreach (TransitionDecl row in rows)
             {
                 string src = modelNames.StateMembers[row.Source];
-                sb.Append($"        case {enumName}.{src}:\n");
+                string dst = modelNames.StateMembers[row.Target];
+                sb.Append($"            case ({enumName}.{src}, {enumName}.{dst}):\n");
                 AppendTransitionBody(sb, domainNames, modelNames, row);
             }
-            sb.Append("        default:\n");
-            sb.Append($"            throw new global::System.InvalidOperationException($\"Cannot '{trigger}' from state '{{{statePropName}}}'.\");\n");
-            sb.Append("    }\n}");
+            sb.Append("            default:\n");
+            sb.Append($"                throw new global::System.InvalidOperationException($\"Cannot '{trigger}' from state '{{{statePropName}}}' to '{{target}}'.\");\n");
+            sb.Append("        }\n");
         }
+        else
+        {
+            sb.Append($"        switch ({statePropName})\n        {{\n");
+            foreach (TransitionDecl row in rows)
+            {
+                string src = modelNames.StateMembers[row.Source];
+                sb.Append($"            case {enumName}.{src}:\n");
+                AppendTransitionBody(sb, domainNames, modelNames, row);
+            }
+            sb.Append("            default:\n");
+            sb.Append($"                throw new global::System.InvalidOperationException($\"Cannot '{trigger}' from state '{{{statePropName}}}'.\");\n");
+            sb.Append("        }\n");
+        }
+
+        sb.Append("    }\n    finally\n    {\n        CurrentTriggerArguments = previousArgs;\n    }\n}");
 
         return ParseMemberDeclaration(sb.ToString())!;
     }
@@ -433,7 +444,7 @@ public static class CSharpCodeEmitter
         {
             string guardKey = row.Condition!.Trim();
             GuardSymbolNames g = modelNames.Guards[guardKey];
-            sb.Append($"            if (!{g.EvaluatorName}())\n            {{\n");
+            sb.Append($"                if (!{g.EvaluatorName}(triggerArgs))\n                {{\n");
             if (row.ElseTarget is not null)
             {
                 string elseMember = modelNames.StateMembers[row.ElseTarget];

@@ -63,6 +63,8 @@ public sealed class KernelDslIncrementalGenerator : IIncrementalGenerator
         DiagnosticIds.MissingWiringField, "Missing wiring field or parameter", "{0}", "KernelDsl", DiagnosticSeverity.Error, true);
     private static readonly DiagnosticDescriptor WiringTypeMismatchDescriptor = new(
         DiagnosticIds.WiringTypeMismatch, "Wiring endpoint type mismatch", "{0}", "KernelDsl", DiagnosticSeverity.Error, true);
+    private static readonly DiagnosticDescriptor DuplicateTransitionDescriptor = new(
+        DiagnosticIds.DuplicateTransition, "Duplicate transition declaration", "{0}", "KernelDsl", DiagnosticSeverity.Error, true);
 
     private static readonly ImmutableDictionary<string, DiagnosticDescriptor> Descriptors =
         ImmutableDictionary.CreateRange(StringComparer.Ordinal, new[]
@@ -88,7 +90,8 @@ public sealed class KernelDslIncrementalGenerator : IIncrementalGenerator
             new KeyValuePair<string, DiagnosticDescriptor>(DiagnosticIds.DuplicateWiringName, DuplicateWiringNameDescriptor),
             new KeyValuePair<string, DiagnosticDescriptor>(DiagnosticIds.UnresolvedWiringEndpoint, UnresolvedWiringEndpointDescriptor),
             new KeyValuePair<string, DiagnosticDescriptor>(DiagnosticIds.MissingWiringField, MissingWiringFieldDescriptor),
-            new KeyValuePair<string, DiagnosticDescriptor>(DiagnosticIds.WiringTypeMismatch, WiringTypeMismatchDescriptor)
+            new KeyValuePair<string, DiagnosticDescriptor>(DiagnosticIds.WiringTypeMismatch, WiringTypeMismatchDescriptor),
+            new KeyValuePair<string, DiagnosticDescriptor>(DiagnosticIds.DuplicateTransition, DuplicateTransitionDescriptor)
         });
 
     public void Initialize(IncrementalGeneratorInitializationContext context)

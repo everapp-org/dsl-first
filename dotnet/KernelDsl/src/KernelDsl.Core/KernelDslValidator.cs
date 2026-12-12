@@ -202,6 +202,21 @@ public static class KernelDslValidator
             }
         }
 
+        // Detect duplicate declared transitions that share the same (source, target, trigger) key
+        // (two named rows or two wildcard rows for the same target & trigger).
+        var seenDeclaredTransitions = new HashSet<(bool IsWildcard, string Source, string Target, string Trigger)>();
+        foreach (TransitionDecl t in model.Transitions)
+        {
+            var key = (t.IsWildcard, t.Source, t.Target, t.Trigger);
+            if (!seenDeclaredTransitions.Add(key))
+            {
+                diagnostics.Add(Error(
+                    DiagnosticIds.DuplicateTransition,
+                    $"Model '{model.Name}' declares duplicate transition '{t.Source} -> {t.Target} on {t.Trigger}'.",
+                    t.Span));
+            }
+        }
+
         // Expand `*` transitions and validate post-expansion rules
         EquatableArray<TransitionDecl> expanded = KernelDslExpander.ExpandTransitions(model);
         foreach (TransitionDecl t in expanded)

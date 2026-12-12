@@ -27,3 +27,4 @@ KDSL027 | KernelDsl | Error | KernelDslIncrementalGenerator
 KDSL028 | KernelDsl | Error | KernelDslIncrementalGenerator
 KDSL029 | KernelDsl | Error | KernelDslIncrementalGenerator
 KDSL030 | KernelDsl | Error | KernelDslIncrementalGenerator
+KDSL031 | KernelDsl | Error | KernelDslIncrementalGenerator

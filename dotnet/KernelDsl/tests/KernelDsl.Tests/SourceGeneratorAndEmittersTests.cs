@@ -608,10 +608,18 @@ public sealed class SourceGeneratorAndEmittersTests
                 {
                     public static object True => new object();
                     public static object Null => new object();
+                    public static object Empty => new object();
                     public static object EqualTo(object? expected) => new object();
                     public static class Not
                     {
                         public static object EqualTo(object? expected) => new object();
+                    }
+                }
+                public static class Has
+                {
+                    public static class Count
+                    {
+                        public static object EqualTo(int expected) => new object();
                     }
                 }
                 public static class Does
@@ -717,6 +725,192 @@ public sealed class SourceGeneratorAndEmittersTests
         {
             method.Invoke(instance, null);
         }
+    }
+
+    [Fact]
+    public void RepeatedActionInSingleTransitionExecutesGeneratedTestsCleanly()
+    {
+        // Repro 1 from PR #6 re-review #4: `a -> b on go do x, x` must attach one handler and assert 2 invocations.
+        const string dsl = """
+            domain RepeatAct {
+              level l {
+                model M {
+                  states { a, b }
+                  initial a
+                  transitions {
+                    a -> b on go do x, x
+                  }
+                }
+              }
+            }
+            """;
+
+        CompilationResult compiled = KernelDslParser.Compile(dsl, "repeat-action.dsl");
+        Assert.True(compiled.Success, string.Join("\n", compiled.Diagnostics.Select(d => d.FormatMsBuild())));
+
+        var codeArtifacts = CSharpCodeEmitter.Emit(compiled.Document!);
+        var xunitArtifacts = TestSuiteEmitter.Emit(compiled.Document!, TestFrameworkKind.XUnit);
+        string testSource = xunitArtifacts.Single().Content;
+        Assert.Contains("global::Xunit.Assert.Equal(2, actionCount_0);", testSource, StringComparison.Ordinal);
+
+        var trees = codeArtifacts.Concat(xunitArtifacts)
+            .Select(a => CSharpSyntaxTree.ParseText(a.Content, path: a.FileName))
+            .ToArray();
+        var compilation = CSharpCompilation.Create(
+            "RepeatActionExecCheck",
+            trees,
+            GetCoreMetadataReferences(),
+            StrictCompilationOptions());
+        using var ms = new MemoryStream();
+        var emit = compilation.Emit(ms);
+        Assert.True(emit.Success, string.Join("\n", emit.Diagnostics));
+
+        var asm = System.Reflection.Assembly.Load(ms.ToArray());
+        Type testType = asm.GetType("Everapp.Generated.RepeatAct.Tests.MGeneratedTests")!;
+        object instance = Activator.CreateInstance(testType)!;
+        var factMethods = testType.GetMethods()
+            .Where(m => m.GetCustomAttributes(typeof(FactAttribute), inherit: false).Length > 0)
+            .ToList();
+        Assert.Equal(3, factMethods.Count);
+        foreach (var method in factMethods)
+        {
+            method.Invoke(instance, null);
+        }
+    }
+
+    [Fact]
+    public void TriggerParametersFlowToGuardsAndCurrentTriggerArguments()
+    {
+        // Repro 3 from PR #6 re-review #4: trigger parameters must reach guard delegates and CurrentTriggerArguments,
+        // never be discarded with `_ = amount;`.
+        const string dsl = """
+            domain PayArgs {
+              level l {
+                model Order {
+                  states { a, b, c }
+                  initial a
+                  transitions {
+                    a -> b on go
+                    b -> c on pay(amount)
+                      if amount > 0
+                      else b
+                      emits OrderPaid
+                      do record_payment
+                  }
+                }
+              }
+            }
+            """;
+
+        CompilationResult compiled = KernelDslParser.Compile(dsl, "pay-args.dsl");
+        Assert.True(compiled.Success, string.Join("\n", compiled.Diagnostics.Select(d => d.FormatMsBuild())));
+
+        var codeArtifacts = CSharpCodeEmitter.Emit(compiled.Document!);
+        string orderCode = codeArtifacts.Single(a => a.FileName.EndsWith(".Order.g.cs", StringComparison.Ordinal)).Content;
+        Assert.DoesNotContain("_ = amount;", orderCode, StringComparison.Ordinal);
+        Assert.Contains("GuardAmountGt0WithArgs", orderCode, StringComparison.Ordinal);
+        Assert.Contains("CurrentTriggerArguments", orderCode, StringComparison.Ordinal);
+
+        var trees = codeArtifacts
+            .Select(a => CSharpSyntaxTree.ParseText(a.Content, path: a.FileName))
+            .ToArray();
+        var compilation = CSharpCompilation.Create(
+            "PayArgsRuntimeCheck",
+            trees,
+            GetCoreMetadataReferences(),
+            StrictCompilationOptions());
+        using var ms = new MemoryStream();
+        var emit = compilation.Emit(ms);
+        Assert.True(emit.Success, string.Join("\n", emit.Diagnostics));
+
+        var asm = System.Reflection.Assembly.Load(ms.ToArray());
+        Type orderType = asm.GetType("Everapp.Generated.PayArgs.Order")!;
+        Type stateType = asm.GetType("Everapp.Generated.PayArgs.OrderState")!;
+        object stateB = Enum.Parse(stateType, "B");
+        object stateC = Enum.Parse(stateType, "C");
+        object order = Activator.CreateInstance(orderType, stateB)!;
+
+        // Wire argument-aware guard: allow only when amount > 0
+        Func<IReadOnlyDictionary<string, object?>, bool> guard =
+            args => args.TryGetValue("amount", out object? val) && val is int a && a > 0;
+        orderType.GetProperty("GuardAmountGt0WithArgs")!.SetValue(order, guard);
+
+        // Wire action to verify CurrentTriggerArguments is visible during action execution too
+        object? observedAmountInAction = null;
+        Action action = () =>
+        {
+            var curArgs = (IReadOnlyDictionary<string, object?>)orderType.GetProperty("CurrentTriggerArguments")!.GetValue(order)!;
+            observedAmountInAction = curArgs["amount"];
+        };
+        orderType.GetProperty("ActionRecordPayment")!.SetValue(order, action);
+
+        var payMethod = orderType.GetMethod("Pay")!;
+
+        // 1. Pay(0) -> guard returns false -> falls back to B, 0 events emitted, action not run
+        object nextZero = payMethod.Invoke(order, new object?[] { 0 })!;
+        Assert.Equal(stateB, nextZero);
+        var eventsAfterZero = (System.Collections.ICollection)orderType.GetProperty("EmittedEvents")!.GetValue(order)!;
+        Assert.Empty(eventsAfterZero);
+        Assert.Null(observedAmountInAction);
+
+        // 2. Pay(50) -> guard returns true -> transitions to C, emits OrderPaid, action sees amount == 50
+        object nextPositive = payMethod.Invoke(order, new object?[] { 50 })!;
+        Assert.Equal(stateC, nextPositive);
+        var eventsAfterPositive = (System.Collections.ICollection)orderType.GetProperty("EmittedEvents")!.GetValue(order)!;
+        Assert.Single(eventsAfterPositive);
+        Assert.Equal(50, observedAmountInAction);
+
+        // 3. After trigger completes, CurrentTriggerArguments is restored to empty
+        var postCallArgs = (IReadOnlyDictionary<string, object?>)orderType.GetProperty("CurrentTriggerArguments")!.GetValue(order)!;
+        Assert.Empty(postCallArgs);
+    }
+
+    [Fact]
+    public void GeneratedXUnitTestsAvoidXUnit2013CountAssertions()
+    {
+        // Non-blocking observation from PR #6 re-review #4: emitted xUnit tests must use Assert.Empty / Assert.Single
+        // rather than Assert.Equal(0, *.Count) / Assert.Equal(1, *.Count) so xUnit2013 never triggers under TreatWarningsAsErrors.
+        const string dsl = """
+            domain XUnitClean {
+              level l {
+                model SingleTransition {
+                  states { a, b }
+                  initial a
+                  transitions {
+                    a -> b on go if ok else a emits EvOne
+                  }
+                }
+                model MultiEvent {
+                  states { x, y }
+                  initial x
+                  transitions {
+                    x -> y on run emits EvA, EvB
+                    y -> x on back
+                  }
+                }
+              }
+            }
+            """;
+
+        CompilationResult compiled = KernelDslParser.Compile(dsl, "xunit2013.dsl");
+        Assert.True(compiled.Success, string.Join("\n", compiled.Diagnostics.Select(d => d.FormatMsBuild())));
+
+        var xunitArtifacts = TestSuiteEmitter.Emit(compiled.Document!, TestFrameworkKind.XUnit);
+        string singleTests = xunitArtifacts.Single(a => a.FileName.Contains("SingleTransition", StringComparison.Ordinal)).Content;
+        string multiTests = xunitArtifacts.Single(a => a.FileName.Contains("MultiEvent", StringComparison.Ordinal)).Content;
+
+        // SingleTransition: 1 transition -> Assert.Single(TransitionTable); 1 emitted event -> Assert.Single(EmittedEvents); else branch -> Assert.Empty(EmittedEvents)
+        Assert.Contains("global::Xunit.Assert.Single(global::Everapp.Generated.XUnitClean.SingleTransition.TransitionTable);", singleTests, StringComparison.Ordinal);
+        Assert.Contains("global::Xunit.Assert.Single(sut.EmittedEvents);", singleTests, StringComparison.Ordinal);
+        Assert.Contains("global::Xunit.Assert.Empty(sut.EmittedEvents);", singleTests, StringComparison.Ordinal);
+        Assert.DoesNotContain("Assert.Equal(0,", singleTests, StringComparison.Ordinal);
+        Assert.DoesNotContain("Assert.Equal(1,", singleTests, StringComparison.Ordinal);
+
+        // MultiEvent: 2 transitions & 2 emitted events -> Assert.Equal(2, *.Count) is valid (not flagged by xUnit2013)
+        Assert.Contains("global::Xunit.Assert.Equal(2, global::Everapp.Generated.XUnitClean.MultiEvent.TransitionTable.Count);", multiTests, StringComparison.Ordinal);
+        Assert.Contains("global::Xunit.Assert.Equal(2, sut.EmittedEvents.Count);", multiTests, StringComparison.Ordinal);
+        Assert.DoesNotContain("Assert.Equal(0,", multiTests, StringComparison.Ordinal);
+        Assert.DoesNotContain("Assert.Equal(1,", multiTests, StringComparison.Ordinal);
     }
 
     private static void AssertCompilesEndToEndThroughCodeEmitterTestsAndSourceGenerator(string dsl, string fileName)

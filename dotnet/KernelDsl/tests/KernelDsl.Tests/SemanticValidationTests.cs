@@ -4,7 +4,7 @@ using Xunit;
 namespace Everapp.KernelDsl.Tests;
 
 /// <summary>
-/// Planted-failure test suite for EVERY Kernel DSL §6 well-formedness rule (KDSL010–KDSL030).
+/// Planted-failure test suite for EVERY Kernel DSL §6 well-formedness rule (KDSL010–KDSL031).
 /// </summary>
 public sealed class SemanticValidationTests
 {
@@ -310,6 +310,40 @@ public sealed class SemanticValidationTests
                     }
                 }
                 wiring w { from S.list.id to S.close.id }
+            }
+            """);
+
+    [Fact]
+    public void KDSL031_RefusesDuplicateNamedTransitions() =>
+        AssertRuleFires(DiagnosticIds.DuplicateTransition, """
+            domain D {
+                level l {
+                    model M {
+                        states { a, b }
+                        initial a
+                        transitions {
+                            a -> b on go if first
+                            a -> b on go if second
+                        }
+                    }
+                }
+            }
+            """);
+
+    [Fact]
+    public void KDSL031_RefusesDuplicateWildcardTransitions() =>
+        AssertRuleFires(DiagnosticIds.DuplicateTransition, """
+            domain D {
+                level l {
+                    model M {
+                        states { a, b, c }
+                        initial a
+                        transitions {
+                            * -> c on reset if first
+                            * -> c on reset if second
+                        }
+                    }
+                }
             }
             """);
 }

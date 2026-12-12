@@ -121,14 +121,18 @@ internal sealed class SymbolScope
     }
 }
 
-internal sealed record GuardSymbolNames(string PropertyName, string PartialHookName, string EvaluatorName);
+internal sealed record GuardSymbolNames(
+    string PropertyName,
+    string WithArgsPropertyName,
+    string PartialHookName,
+    string EvaluatorName);
 
 internal sealed record ActionSymbolNames(string PropertyName, string PartialHookName, string InvokerName);
 
 internal sealed record TriggerSignature(
     string MethodName,
     bool IsMultiTarget,
-    IReadOnlyList<string> ParameterNames);
+    IReadOnlyList<(string RawName, string CsName)> Parameters);
 
 /// <summary>
 /// Shared, collision-free C# identifier mapping coordinated across ALL input <see cref="KernelDocument"/>s
@@ -392,6 +396,8 @@ internal sealed class ModelNameMap
         {
             NamingHelpers.StripLeadingAt(className),
             "_emittedEvents",
+            "EmptyTriggerArguments",
+            "CurrentTriggerArguments",
             "EmittedEvents",
             "TransitionTable",
             "AllowedTargets",
@@ -424,8 +430,10 @@ internal sealed class ModelNameMap
             List<TransitionDecl> rows = triggerGroups[trig];
             bool isMultiTarget = CSharpCodeEmitter.IsMultiTargetTrigger(rows);
 
-            // Preserve trigger parameters (ordered distinct names across rows, disambiguated against `target`/`previous`).
-            var paramScope = new SymbolScope(isMultiTarget ? new[] { "target", "previous" } : new[] { "previous" });
+            // Preserve trigger parameters (ordered distinct names across rows, disambiguated against locals).
+            var paramScope = new SymbolScope(isMultiTarget
+                ? new[] { "target", "previous", "triggerArgs", "previousArgs" }
+                : new[] { "previous", "triggerArgs", "previousArgs" });
             var rawParams = new List<string>();
             var seenParams = new HashSet<string>(StringComparer.Ordinal);
             foreach (TransitionDecl row in rows)
@@ -438,18 +446,18 @@ internal sealed class ModelNameMap
                     }
                 }
             }
-            var csParams = new List<string>(rawParams.Count);
+            var csParams = new List<(string RawName, string CsName)>(rawParams.Count);
             foreach (string rawParam in rawParams)
             {
                 string camel = NamingHelpers.ToCamelCase(rawParam);
-                csParams.Add(paramScope.Reserve(camel, rawParam));
+                csParams.Add((rawParam, paramScope.Reserve(camel, rawParam)));
             }
 
             triggers[trig] = new TriggerSignature(triggerMethodNames[trig], isMultiTarget, csParams);
         }
 
-        // Reserve complete emitted guard member names (Guard*, OnCheck*, Evaluate*) for EVERY non-empty
-        // condition — BOTH single-identifier predicates AND complex expressions (e.g. `amount > 0`).
+        // Reserve complete emitted guard member names (Guard*, Guard*WithArgs, OnCheck*, Evaluate*) for EVERY
+        // non-empty condition — BOTH single-identifier predicates AND complex expressions (e.g. `amount > 0`).
         var guardKeys = expanded
             .Where(t => !string.IsNullOrWhiteSpace(t.Condition))
             .Select(t => t.Condition!.Trim())
@@ -462,9 +470,10 @@ internal sealed class ModelNameMap
             string baseSuffix = NamingHelpers.ConditionToIdentifierSuffix(rawGuard);
             string? rawFallback = NamingHelpers.IsSingleIdentifier(rawGuard) ? rawGuard : null;
             string propName = memberScope.ReservePrefixed("Guard", baseSuffix, rawFallback);
+            string withArgsPropName = memberScope.ReservePrefixed("Guard", $"{baseSuffix}WithArgs", rawFallback is null ? null : $"{rawFallback}WithArgs");
             string hookName = memberScope.ReservePrefixed("OnCheck", baseSuffix, rawFallback);
             string evalName = memberScope.ReservePrefixed("Evaluate", baseSuffix, rawFallback);
-            guards[rawGuard] = new GuardSymbolNames(propName, hookName, evalName);
+            guards[rawGuard] = new GuardSymbolNames(propName, withArgsPropName, hookName, evalName);
         }
 
         // Reserve complete emitted action member names (Action*, OnDo*, Invoke*) in the SAME member scope.
