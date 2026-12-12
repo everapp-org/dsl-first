@@ -1,0 +1,79 @@
+# Kernel DSL v1.3 — Pure-.NET Compiler, Roslyn Source Generator & Test Generator
+
+A first-class, production-grade, **100% pure-.NET** toolchain for the full [Kernel DSL v1.3](../../dsl_first_methodology/KERNEL_DSL.md) specification — **zero Java, zero Python, zero bash scripts**, built for corporate Windows, Linux, and macOS `.NET` teams decoding legacy systems, modeling domains, and generating typed C# 13 code, xUnit/NUnit test suites, and living documentation.
+
+## Projects
+
+| Project | Target(s) | Role |
+|---|---|---|
+| [`src/KernelDsl.Core`](src/KernelDsl.Core/KernelDsl.Core.csproj) | `netstandard2.0;net10.0` | Value-equatable AST (`EquatableArray<T>`, exact `SourceSpan`), context-aware §4 EBNF parser, full §6 well-formedness validator (`KDSL001`–`KDSL030`), exact v1.3 `*` wildcard expander, Roslyn `SyntaxFactory` C# 13 emitter, xUnit/NUnit 4 test emitter (§5.2), and Markdown + Mermaid living-docs emitter (§5.3) |
+| [`src/KernelDsl.SourceGenerator`](src/KernelDsl.SourceGenerator/KernelDsl.SourceGenerator.csproj) | `netstandard2.0` | Self-contained Roslyn `IIncrementalGenerator` consuming `<AdditionalFiles Include="**/*.dsl" />`, caching unchanged `.dsl` files across IDE edits (`IncrementalStepRunReason.Cached`), and reporting exact `.dsl` file/line/column diagnostics in Visual Studio, Rider, and `dotnet build` |
+| [`src/KernelDsl.Cli`](src/KernelDsl.Cli/KernelDsl.Cli.csproj) | `net10.0` (`dotnet tool`) | Cross-platform CLI (`check`, `emit-code`, `emit-tests`, `emit-docs`) with MSBuild-clickable `file(line,col): error KDSLxxx:` output |
+| [`samples/KernelDsl.SampleRuntime`](samples/KernelDsl.SampleRuntime/KernelDsl.SampleRuntime.csproj) | `net10.0` | Compiles the real repository v1.3 models ([`invoice.dsl`](../../examples/kernel-dsl-v1.3/invoice.dsl), [`device.dsl`](../../examples/kernel-dsl-v1.3/device.dsl), [`ikc4_tot.dsl`](../../examples/kernel-dsl-v1.3/ikc4_tot.dsl)) directly inside `csc` via `KernelDsl.SourceGenerator` |
+| [`tests/KernelDsl.Tests`](tests/KernelDsl.Tests/KernelDsl.Tests.csproj) | `net10.0` (xUnit) | 77 tests: full `check_kernel_grammar.py` parity (spec examples, 3 real v1.3 files, 7 valid, 20 invalid, 4 read checks), all §6 well-formedness planted failures (incl. wiring endpoint ambiguity), exact 99-row `ikc4_tot.dsl` expansion, cross-file & unified `SymbolScope` collision-free C# emission (`value__`, `System.Object`, `global::` framework refs), Roslyn cache-hit & diagnostic span checks, CRLF resilience, runtime behavior, and in-memory compilation of emitted test suites |
+
+## Quick Start
+
+You need only the **.NET 10 SDK** (works identically on Windows, Linux, and macOS):
+
+```bash
+cd dotnet/KernelDsl
+
+# Build all projects and run all 77 tests (including compiling invoice.dsl, device.dsl, and ikc4_tot.dsl)
+dotnet test
+
+# Validate any .dsl file or folder (MSBuild/VS/Rider clickable file(line,col) diagnostics)
+dotnet run --project src/KernelDsl.Cli -- check ../../examples/kernel-dsl-v1.3
+
+# Generate pure-LF C# 13 state machines, events, service catalogs, and wirings
+dotnet run --project src/KernelDsl.Cli -- emit-code ../../examples/kernel-dsl-v1.3 --out out/code
+
+# Generate xUnit or NUnit 4 test suites (initial state, expanded transitions, guards, final states, wire values, not-built refusals)
+dotnet run --project src/KernelDsl.Cli -- emit-tests ../../examples/kernel-dsl-v1.3 --out out/tests --framework xunit
+dotnet run --project src/KernelDsl.Cli -- emit-tests ../../examples/kernel-dsl-v1.3 --out out/tests-nunit --framework nunit
+
+# Generate Markdown reference + Mermaid stateDiagram-v2 living docs
+dotnet run --project src/KernelDsl.Cli -- emit-docs ../../examples/kernel-dsl-v1.3 --out out/docs
+```
+
+## Using the Roslyn Source Generator in Your Own `.csproj`
+
+Reference `KernelDsl.SourceGenerator` as an analyzer and include your `.dsl` models as `<AdditionalFiles>`:
+
+```xml
+<ItemGroup>
+  <ProjectReference Include="path/to/dotnet/KernelDsl/src/KernelDsl.SourceGenerator/KernelDsl.SourceGenerator.csproj"
+                    OutputItemType="Analyzer"
+                    ReferenceOutputAssembly="false" />
+  <AdditionalFiles Include="model/**/*.dsl" />
+</ItemGroup>
+```
+
+Because `KernelDsl.SourceGenerator` embeds `KernelDsl.Core` into a single `netstandard2.0` analyzer assembly, it requires **zero transitive NuGet loading workarounds** in Visual Studio, Rider, `dotnet build`, or `dotnet pack`.
+
+## Diagnostic Codes (`KERNEL_DSL.md` §4 & §6)
+
+| Code | Rule |
+|---|---|
+| `KDSL001` | Syntax error (§4 EBNF) |
+| `KDSL010` | Undeclared source or target state in transition |
+| `KDSL011` | Undeclared `else` target state |
+| `KDSL012` | Transition emanates from a declared `final` state |
+| `KDSL013` | Duplicate state declaration in `states` |
+| `KDSL014` | Duplicate `initial` declaration in model |
+| `KDSL015` | Duplicate `final` declaration in model |
+| `KDSL016` | Undeclared state named in `initial` or `final` |
+| `KDSL017` | `initial` state is also declared `final` |
+| `KDSL018` | State is unreachable from explicitly declared `initial` state |
+| `KDSL019` | Wildcard `*` source used without a `states` block |
+| `KDSL020` | Partial state wire values (mix of valued and unvalued states) |
+| `KDSL021` | Duplicate state wire literal value |
+| `KDSL022` | Multiple states with value `none` |
+| `KDSL023` | `states in <field>` references an undeclared field |
+| `KDSL024` | State value `none` requires optional `states in` field (`T?` or `Optional<T>`) |
+| `KDSL025` | `not-built` operation missing non-empty `reason` |
+| `KDSL026` | Built operation (`ready` / `in-progress`) cannot declare `reason` |
+| `KDSL027` | Duplicate wiring name in domain |
+| `KDSL028` | Unresolved or ambiguous wiring `Service.Operation` endpoint |
+| `KDSL029` | Missing wiring `returns` field or target parameter |
+| `KDSL030` | Wiring endpoint type missing or mismatched |
