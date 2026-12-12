@@ -54,3 +54,6 @@ jobs:
       - name: Verify csharp-roslyn-sourcegen
         working-directory: examples/csharp-roslyn-sourcegen
         run: dotnet test
+      - name: Verify dotnet/KernelDsl (full Kernel DSL v1.3 compiler, SourceGenerator & CLI)
+        working-directory: dotnet/KernelDsl
+        run: dotnet test

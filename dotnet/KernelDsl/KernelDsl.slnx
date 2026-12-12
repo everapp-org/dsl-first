@@ -1,0 +1,13 @@
+<Solution>
+  <Folder Name="/src/">
+    <Project Path="src/KernelDsl.Core/KernelDsl.Core.csproj" />
+    <Project Path="src/KernelDsl.SourceGenerator/KernelDsl.SourceGenerator.csproj" />
+    <Project Path="src/KernelDsl.Cli/KernelDsl.Cli.csproj" />
+  </Folder>
+  <Folder Name="/samples/">
+    <Project Path="samples/KernelDsl.SampleRuntime/KernelDsl.SampleRuntime.csproj" />
+  </Folder>
+  <Folder Name="/tests/">
+    <Project Path="tests/KernelDsl.Tests/KernelDsl.Tests.csproj" />
+  </Folder>
+</Solution>

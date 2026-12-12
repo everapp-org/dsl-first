@@ -90,7 +90,7 @@ The DSL-First modeling languages (`KERNEL_DSL`, `BEHAVIOR_DSL`, `VERIFICATION_DS
 | Target Language | Status in Repo | Target Profile(s) in [`TARGET_DSL.md`](dsl_first_methodology/TARGET_DSL.md) | Binding(s) & Toolchain | Runnable Example(s) in [`examples/`](examples/) |
 |---|---|---|---|---|
 | **Java 21++ (17+)** | Target Profile + Runnable Examples | `java_21pp` | Grammar-hosted (`ANTLR 4` + `JavaPoet`) · Data-hosted (`SnakeYAML` + reflection + `JavacTask` AST gates) | [`java-antlr-minimal`](examples/java-antlr-minimal/README.md), [`java-yaml-gates`](examples/java-yaml-gates/README.md) |
-| **C# 13 / .NET 10** | Target Profiles (3 variants) + Runnable Examples | `csharp_13_core`, `csharp_13_qa`, `csharp_13_win_compiler` | Pure .NET (zero Java): `Superpower`/`Pidgin`/`Farkle` + Roslyn `SyntaxFactory` · In-compiler (`IIncrementalGenerator` + `CA1416` OS guards) · Data-hosted (`YamlDotNet` + reflection + Roslyn AST gates) | [`csharp-superpower-minimal`](examples/csharp-superpower-minimal/README.md), [`csharp-roslyn-sourcegen`](examples/csharp-roslyn-sourcegen/README.md), [`csharp-yaml-gates`](examples/csharp-yaml-gates/README.md) |
+| **C# 13 / .NET 10** | Production Compiler + 3 Target Profiles + Runnable Examples | `csharp_13_core`, `csharp_13_qa`, `csharp_13_win_compiler` | Pure .NET (zero Java): Full [`KernelDsl`](dotnet/KernelDsl/README.md) v1.3 compiler + `IIncrementalGenerator` + xUnit/NUnit test emitter · `Superpower`/`Pidgin`/`Farkle` + Roslyn `SyntaxFactory` · Data-hosted (`YamlDotNet` + Roslyn AST gates) | [`dotnet/KernelDsl`](dotnet/KernelDsl/README.md), [`csharp-superpower-minimal`](examples/csharp-superpower-minimal/README.md), [`csharp-roslyn-sourcegen`](examples/csharp-roslyn-sourcegen/README.md), [`csharp-yaml-gates`](examples/csharp-yaml-gates/README.md) |
 | **Python 3.12+** | Target Profile + Runnable Example | `python_312` | Data-hosted (`tomllib` + `importlib` + `ast` gates) · Cross-language `Lark` EBNF checker | [`python-toml-gates`](examples/python-toml-gates/README.md), [`tools/check_all_grammars.py`](tools/check_all_grammars.py) |
 | **Clojure** | Runnable Examples | *(Data-hosted EDN)* | Data-hosted (`EDN` + `malli` schema + multi-level runtime interpreters) | [`clojure-edn-minimal`](examples/clojure-edn-minimal/README.md), [`clojure-edn-contexts`](examples/clojure-edn-contexts/README.md) |
 | **Rust 1.96+** | Target Profile + Rosetta Stone | `rust_196` | `serde` / `schemars` / proc-macros + `cargo test` + `clippy -D warnings` | Specified in [`TARGET_DSL.md` §5.6](dsl_first_methodology/TARGET_DSL.md) |
@@ -189,6 +189,8 @@ dsl-first/
 │   └── DSL_FIRST_CHECKPOINTS_GUIDE.md  #   4 review stops: visual architecture floorplan, LoC telemetry, LLM red flags
 ├── in_depth_docs/                  # for the curious: why it works, when not to use it
 ├── tools/                          # for contributors only: EBNF grammar gates for all five DSL specs
+├── dotnet/
+│   └── KernelDsl/                  # FIRST-CLASS .NET TOOLCHAIN: full Kernel DSL v1.3 compiler, Roslyn IIncrementalGenerator, CLI & xUnit/NUnit test generator (zero Java)
 └── examples/                       # runnable examples — from minimal to advanced
     ├── java-antlr-minimal/         # Java: the model is a text file; the code is generated from it
     ├── csharp-superpower-minimal/  # C# / .NET: pure-.NET Superpower parser + Roslyn codegen (zero Java)
