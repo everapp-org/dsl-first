@@ -58,8 +58,8 @@ public sealed class GeneratedRuntimeBehaviorTests
         Assert.Equal(LockStatus.Unknown, parsedNone);
         Assert.Equal("forced-open", LockStatus.ForcedOpen.ToWireValue());
 
-        // Multi-target `report`: Unknown -> Locked
-        Assert.Equal(LockStatus.Locked, door.Report(LockStatus.Locked));
+        // Multi-target `report`: Unknown -> Locked (passes required `value` trigger arg)
+        Assert.Equal(LockStatus.Locked, door.Report(LockStatus.Locked, value: "locked"));
 
         // Locked -> ForcedOpen emits DoorForced
         Assert.Equal(LockStatus.ForcedOpen, door.SensorOpen());
@@ -86,21 +86,21 @@ public sealed class GeneratedRuntimeBehaviorTests
         Assert.Equal("main-line", TurnStatus.MainLine.ToWireValue());
 
         turn.GuardEpicAllowsPending = () => false;
-        Assert.Throws<InvalidOperationException>(() => turn.AddTurn(TurnStatus.Pending));
+        Assert.Throws<InvalidOperationException>(() => turn.AddTurn(TurnStatus.Pending, status: "pending"));
 
         turn.GuardEpicAllowsPending = () => true;
-        Assert.Equal(TurnStatus.Pending, turn.AddTurn(TurnStatus.Pending));
+        Assert.Equal(TurnStatus.Pending, turn.AddTurn(TurnStatus.Pending, status: "pending"));
 
         int demotions = 0;
         turn.ActionDemoteSiblingMainLine = () => demotions++;
-        Assert.Equal(TurnStatus.MainLine, turn.AppendReply(TurnStatus.MainLine));
+        Assert.Equal(TurnStatus.MainLine, turn.AppendReply(TurnStatus.MainLine, status: "main-line"));
         Assert.Equal(1, demotions);
 
         var epic = new EpicReview();
         Assert.Equal(ReviewState.None, epic.RequestState);
         Assert.Equal(ReviewState.Requested, epic.RequestReview());
         epic.GuardClaimsRequest = () => true;
-        Assert.Equal(ReviewState.Running, epic.SetNodeMeta());
+        Assert.Equal(ReviewState.Running, epic.SetNodeMeta(status: "running"));
         epic.GuardNoRequestWaits = () => false;
         Assert.Equal(ReviewState.Requested, epic.WriteReview());
     }

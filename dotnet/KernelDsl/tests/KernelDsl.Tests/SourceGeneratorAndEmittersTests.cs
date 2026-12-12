@@ -687,8 +687,9 @@ public sealed class SourceGeneratorAndEmittersTests
         string orderCode = codeArtifacts.Single(a => a.FileName.EndsWith(".Order.g.cs", StringComparison.Ordinal)).Content;
         string orderTests = xunitArtifacts.Single().Content;
 
-        // 1. Trigger parameter `amount` is preserved in the generated method signature.
-        Assert.Contains("public OrderState Pay(object? amount = null)", orderCode, StringComparison.Ordinal);
+        // 1. Trigger parameter `amount` is required in the generated method signature (and explicitly passed as `null` in generated tests).
+        Assert.Contains("public OrderState Pay(object? amount)", orderCode, StringComparison.Ordinal);
+        Assert.Contains("sut.Pay(null)", orderTests, StringComparison.Ordinal);
 
         // 2. Complex guard `amount > 0` generates a real guard property & runtime check (not silently omitted).
         Assert.Contains("GuardAmountGt0", orderCode, StringComparison.Ordinal);
@@ -835,16 +836,42 @@ public sealed class SourceGeneratorAndEmittersTests
             args => args.TryGetValue("amount", out object? val) && val is int a && a > 0;
         orderType.GetProperty("GuardAmountGt0WithArgs")!.SetValue(order, guard);
 
-        // Wire action to verify CurrentTriggerArguments is visible during action execution too
+        // Wire action to verify CurrentTriggerArguments is visible and truly read-only during action execution too
         object? observedAmountInAction = null;
+        bool actionArgsIsMutableDict = true;
+        bool actionArgsMutateThrew = false;
         Action action = () =>
         {
             var curArgs = (IReadOnlyDictionary<string, object?>)orderType.GetProperty("CurrentTriggerArguments")!.GetValue(order)!;
             observedAmountInAction = curArgs["amount"];
+            actionArgsIsMutableDict = curArgs is Dictionary<string, object?>;
+            try
+            {
+                ((IDictionary<string, object?>)curArgs).Add("tampered", 1);
+            }
+            catch (NotSupportedException)
+            {
+                actionArgsMutateThrew = true;
+            }
         };
         orderType.GetProperty("ActionRecordPayment")!.SetValue(order, action);
 
         var payMethod = orderType.GetMethod("Pay")!;
+        var payParams = payMethod.GetParameters();
+        Assert.Single(payParams);
+        Assert.False(payParams[0].HasDefaultValue, "Required DSL trigger parameter 'amount' must not have a default value.");
+
+        // Calling Pay() without its required parameter must fail C# compilation with CS7036.
+        var missingArgComp = compilation.AddSyntaxTrees(CSharpSyntaxTree.ParseText(
+            "public static class BadCaller { public static void Call() { var o = new Everapp.Generated.PayArgs.Order(); o.Pay(); } }",
+            path: "BadCaller.cs"));
+        Assert.Contains(missingArgComp.GetDiagnostics(), d => d.Id == "CS7036");
+
+        // Initial empty CurrentTriggerArguments must be a true read-only wrapper (not castable to mutable Dictionary).
+        var initialArgs = (IReadOnlyDictionary<string, object?>)orderType.GetProperty("CurrentTriggerArguments")!.GetValue(order)!;
+        Assert.Empty(initialArgs);
+        Assert.False(initialArgs is Dictionary<string, object?>);
+        Assert.Throws<NotSupportedException>(() => ((IDictionary<string, object?>)initialArgs).Add("tampered", 1));
 
         // 1. Pay(0) -> guard returns false -> falls back to B, 0 events emitted, action not run
         object nextZero = payMethod.Invoke(order, new object?[] { 0 })!;
@@ -853,16 +880,73 @@ public sealed class SourceGeneratorAndEmittersTests
         Assert.Empty(eventsAfterZero);
         Assert.Null(observedAmountInAction);
 
-        // 2. Pay(50) -> guard returns true -> transitions to C, emits OrderPaid, action sees amount == 50
+        // 2. Pay(50) -> guard returns true -> transitions to C, emits OrderPaid, action sees read-only amount == 50
         object nextPositive = payMethod.Invoke(order, new object?[] { 50 })!;
         Assert.Equal(stateC, nextPositive);
         var eventsAfterPositive = (System.Collections.ICollection)orderType.GetProperty("EmittedEvents")!.GetValue(order)!;
         Assert.Single(eventsAfterPositive);
         Assert.Equal(50, observedAmountInAction);
+        Assert.False(actionArgsIsMutableDict);
+        Assert.True(actionArgsMutateThrew);
 
-        // 3. After trigger completes, CurrentTriggerArguments is restored to empty
+        // 3. After trigger completes, CurrentTriggerArguments is restored to the read-only empty instance
         var postCallArgs = (IReadOnlyDictionary<string, object?>)orderType.GetProperty("CurrentTriggerArguments")!.GetValue(order)!;
         Assert.Empty(postCallArgs);
+        Assert.False(postCallArgs is Dictionary<string, object?>);
+        Assert.Throws<NotSupportedException>(() => ((IDictionary<string, object?>)postCallArgs).Add("tampered", 1));
+    }
+
+    [Fact]
+    public void HeterogeneousTriggerParametersKeepRequiredFirstAndOptionalLast()
+    {
+        // When a trigger has parameters declared on only some rows (`reason`) and others on every row (`id`),
+        // required params are emitted first without defaults and subset-only params follow with `= null` (no CS1737).
+        const string dsl = """
+            domain MixedParams {
+              level l {
+                model Workflow {
+                  states { a, b, c }
+                  initial a
+                  transitions {
+                    a -> b on step(reason, id)
+                    b -> c on step(id)
+                  }
+                }
+              }
+            }
+            """;
+
+        CompilationResult compiled = KernelDslParser.Compile(dsl, "mixed-params.dsl");
+        Assert.True(compiled.Success, string.Join("\n", compiled.Diagnostics.Select(d => d.FormatMsBuild())));
+
+        var codeArtifacts = CSharpCodeEmitter.Emit(compiled.Document!);
+        var xunitArtifacts = TestSuiteEmitter.Emit(compiled.Document!, TestFrameworkKind.XUnit);
+        string wfCode = codeArtifacts.Single(a => a.FileName.EndsWith(".Workflow.g.cs", StringComparison.Ordinal)).Content;
+        Assert.Contains("public WorkflowState Step(object? id, object? reason = null)", wfCode, StringComparison.Ordinal);
+
+        var trees = codeArtifacts.Concat(xunitArtifacts)
+            .Select(a => CSharpSyntaxTree.ParseText(a.Content, path: a.FileName))
+            .ToArray();
+        var compilation = CSharpCompilation.Create(
+            "MixedParamsCheck",
+            trees,
+            GetCoreMetadataReferences(),
+            StrictCompilationOptions());
+        using var ms = new MemoryStream();
+        var emit = compilation.Emit(ms);
+        Assert.True(emit.Success, string.Join("\n", emit.Diagnostics));
+
+        var asm = System.Reflection.Assembly.Load(ms.ToArray());
+        Type testType = asm.GetType("Everapp.Generated.MixedParams.Tests.WorkflowGeneratedTests")!;
+        object instance = Activator.CreateInstance(testType)!;
+        var factMethods = testType.GetMethods()
+            .Where(m => m.GetCustomAttributes(typeof(FactAttribute), inherit: false).Length > 0)
+            .ToList();
+        Assert.Equal(4, factMethods.Count);
+        foreach (var method in factMethods)
+        {
+            method.Invoke(instance, null);
+        }
     }
 
     [Fact]

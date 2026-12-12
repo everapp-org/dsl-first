@@ -221,7 +221,7 @@ public static class CSharpCodeEmitter
             classMembers.Add(ParseMemberDeclaration($"public {enumName} {modelNames.CurrentStateAliasName} => {statePropName};")!);
         }
 
-        classMembers.Add(ParseMemberDeclaration("private static readonly global::System.Collections.Generic.IReadOnlyDictionary<string, object?> EmptyTriggerArguments = new global::System.Collections.Generic.Dictionary<string, object?>(global::System.StringComparer.Ordinal);")!);
+        classMembers.Add(ParseMemberDeclaration("private static readonly global::System.Collections.Generic.IReadOnlyDictionary<string, object?> EmptyTriggerArguments = new global::System.Collections.ObjectModel.ReadOnlyDictionary<string, object?>(new global::System.Collections.Generic.Dictionary<string, object?>(global::System.StringComparer.Ordinal));")!);
         classMembers.Add(ParseMemberDeclaration("public global::System.Collections.Generic.IReadOnlyDictionary<string, object?> CurrentTriggerArguments { get; private set; } = EmptyTriggerArguments;")!);
         classMembers.Add(ParseMemberDeclaration("private readonly global::System.Collections.Generic.List<object> _emittedEvents = new();")!);
         classMembers.Add(ParseMemberDeclaration("public global::System.Collections.Generic.IReadOnlyList<object> EmittedEvents => _emittedEvents;")!);
@@ -369,9 +369,9 @@ public static class CSharpCodeEmitter
         {
             paramDecls.Add($"{enumName} target");
         }
-        foreach (var (_, csName) in sig.Parameters)
+        foreach (TriggerParameter param in sig.Parameters)
         {
-            paramDecls.Add($"object? {csName} = null");
+            paramDecls.Add(param.IsRequired ? $"object? {param.CsName}" : $"object? {param.CsName} = null");
         }
         string paramList = string.Join(", ", paramDecls);
 
@@ -379,12 +379,12 @@ public static class CSharpCodeEmitter
         sb.Append($"public {enumName} {methodName}({paramList})\n{{\n");
         if (sig.Parameters.Count > 0)
         {
-            sb.Append("    global::System.Collections.Generic.IReadOnlyDictionary<string, object?> triggerArgs = new global::System.Collections.Generic.Dictionary<string, object?>(global::System.StringComparer.Ordinal)\n    {\n");
-            foreach (var (rawName, csName) in sig.Parameters)
+            sb.Append("    global::System.Collections.Generic.IReadOnlyDictionary<string, object?> triggerArgs = new global::System.Collections.ObjectModel.ReadOnlyDictionary<string, object?>(new global::System.Collections.Generic.Dictionary<string, object?>(global::System.StringComparer.Ordinal)\n    {\n");
+            foreach (TriggerParameter param in sig.Parameters)
             {
-                sb.Append($"        [{NamingHelpers.EscapeStringLiteral(rawName)}] = {csName},\n");
+                sb.Append($"        [{NamingHelpers.EscapeStringLiteral(param.RawName)}] = {param.CsName},\n");
             }
-            sb.Append("    };\n");
+            sb.Append("    });\n");
         }
         else
         {

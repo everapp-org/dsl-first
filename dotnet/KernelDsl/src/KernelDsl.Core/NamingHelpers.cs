@@ -129,10 +129,12 @@ internal sealed record GuardSymbolNames(
 
 internal sealed record ActionSymbolNames(string PropertyName, string PartialHookName, string InvokerName);
 
+internal sealed record TriggerParameter(string RawName, string CsName, bool IsRequired);
+
 internal sealed record TriggerSignature(
     string MethodName,
     bool IsMultiTarget,
-    IReadOnlyList<(string RawName, string CsName)> Parameters);
+    IReadOnlyList<TriggerParameter> Parameters);
 
 /// <summary>
 /// Shared, collision-free C# identifier mapping coordinated across ALL input <see cref="KernelDocument"/>s
@@ -431,6 +433,9 @@ internal sealed class ModelNameMap
             bool isMultiTarget = CSharpCodeEmitter.IsMultiTargetTrigger(rows);
 
             // Preserve trigger parameters (ordered distinct names across rows, disambiguated against locals).
+            // Parameters declared on EVERY transition row for this trigger are required (`object? param`);
+            // parameters declared only on a subset of rows are optional (`object? param = null`) and emitted after
+            // all required parameters so C# parameter ordering rules (CS1737) are always satisfied.
             var paramScope = new SymbolScope(isMultiTarget
                 ? new[] { "target", "previous", "triggerArgs", "previousArgs" }
                 : new[] { "previous", "triggerArgs", "previousArgs" });
@@ -446,11 +451,30 @@ internal sealed class ModelNameMap
                     }
                 }
             }
-            var csParams = new List<(string RawName, string CsName)>(rawParams.Count);
+            var requiredRaw = new List<string>();
+            var optionalRaw = new List<string>();
             foreach (string rawParam in rawParams)
             {
+                bool onEveryRow = rows.All(r => r.Parameters.Any(p => string.Equals(p.Name, rawParam, StringComparison.Ordinal)));
+                if (onEveryRow)
+                {
+                    requiredRaw.Add(rawParam);
+                }
+                else
+                {
+                    optionalRaw.Add(rawParam);
+                }
+            }
+            var csParams = new List<TriggerParameter>(rawParams.Count);
+            foreach (string rawParam in requiredRaw)
+            {
                 string camel = NamingHelpers.ToCamelCase(rawParam);
-                csParams.Add((rawParam, paramScope.Reserve(camel, rawParam)));
+                csParams.Add(new TriggerParameter(rawParam, paramScope.Reserve(camel, rawParam), IsRequired: true));
+            }
+            foreach (string rawParam in optionalRaw)
+            {
+                string camel = NamingHelpers.ToCamelCase(rawParam);
+                csParams.Add(new TriggerParameter(rawParam, paramScope.Reserve(camel, rawParam), IsRequired: false));
             }
 
             triggers[trig] = new TriggerSignature(triggerMethodNames[trig], isMultiTarget, csParams);

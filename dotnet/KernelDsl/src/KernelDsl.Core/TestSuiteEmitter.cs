@@ -157,9 +157,7 @@ public static class TestSuiteEmitter
                 {
                     TriggerSignature sig = trigEntry.Value;
                     string trigSuffix = NamingHelpers.StripLeadingAt(sig.MethodName);
-                    string call = sig.IsMultiTarget
-                        ? $"sut.{sig.MethodName}({qualEnum}.{initialMember})"
-                        : $"sut.{sig.MethodName}()";
+                    string call = FormatTriggerCall("sut", sig, $"{qualEnum}.{initialMember}");
                     string refusalName = methodScope.Reserve($"FinalState_{fsSuffix}_Refuses_{trigSuffix}");
                     methods.Add(ParseMemberDeclaration(
                         $$"""
@@ -218,7 +216,7 @@ public static class TestSuiteEmitter
             string srcSuffix = NamingHelpers.StripLeadingAt(srcMember);
             string targetMember = modelNames.StateMembers[t.Target];
             string targetSuffix = NamingHelpers.StripLeadingAt(targetMember);
-            string call = sig.IsMultiTarget ? $"sut.{methodName}({qualEnum}.{targetMember})" : $"sut.{methodName}()";
+            string call = FormatTriggerCall("sut", sig, $"{qualEnum}.{targetMember}");
 
             // Count repeated actions per distinct action name so `do x, x` attaches one handler and asserts 2 invocations.
             var actionExpectedCounts = new List<(string ActionName, int ExpectedCount)>();
@@ -417,6 +415,23 @@ public static class TestSuiteEmitter
             0 => $"global::NUnit.Framework.Assert.That({collectionExpr}, global::NUnit.Framework.Is.Empty);",
             _ => $"global::NUnit.Framework.Assert.That({collectionExpr}, global::NUnit.Framework.Has.Count.EqualTo({expectedCount}));"
         };
+    }
+
+    private static string FormatTriggerCall(string receiver, TriggerSignature sig, string qualTarget)
+    {
+        var args = new List<string>();
+        if (sig.IsMultiTarget)
+        {
+            args.Add(qualTarget);
+        }
+        foreach (TriggerParameter param in sig.Parameters)
+        {
+            if (param.IsRequired)
+            {
+                args.Add("null");
+            }
+        }
+        return $"{receiver}.{sig.MethodName}({string.Join(", ", args)})";
     }
 
     private static string FormatAssertThrows(TestFrameworkKind framework, string exType, string action) =>
