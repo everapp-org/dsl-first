@@ -315,4 +315,118 @@ public sealed class SourceGeneratorAndEmittersTests
         Assert.Empty(genDiags);
         Assert.Empty(outputComp.GetDiagnostics().Where(d => d.Severity == DiagnosticSeverity.Error));
     }
+
+    [Fact]
+    public void TriggerMethodsCollidingWithGuardAndActionMembersCompileCleanly()
+    {
+        // Repro 1 from PR #6 re-review (+ all guard/action prefix collision classes).
+        const string dsl = """
+            domain D {
+                level l {
+                    model M {
+                        states { a, b }
+                        initial a
+                        transitions {
+                            a -> b on guard_foo
+                                if foo
+                                do bar
+                            b -> a on on_check_foo
+                                if foo
+                            a -> a on evaluate_foo
+                                if foo
+                            b -> b on action_bar
+                                do bar
+                            a -> b on on_do_bar
+                                do bar
+                            b -> a on invoke_bar
+                                do bar
+                        }
+                    }
+                }
+            }
+            """;
+
+        AssertCompilesEndToEndThroughCodeEmitterTestsAndSourceGenerator(dsl, "trigger-guard-collision.dsl");
+    }
+
+    [Fact]
+    public void ModelNamesCollidingWithGeneratedHelperTypesCompileCleanly()
+    {
+        // Repro 2 from PR #6 re-review (+ enum, extension, service catalog, event, and wiring helper collisions).
+        const string dsl = """
+            domain D {
+                level l {
+                    model Foo {
+                        states { a, b }
+                        initial a
+                        transitions {
+                            a -> b on go
+                                emits FooTransitionRule, FooStateExtensions
+                        }
+                    }
+                    model FooTransitionRule {
+                        states { x }
+                        initial x
+                    }
+                    model FooState {
+                        states { y }
+                        initial y
+                    }
+                    model BarCatalog {
+                        states { z }
+                        initial z
+                    }
+                    service Bar {
+                        operation list returns (id: Int)
+                        operation use(id: Int) status not-built reason "Pending."
+                    }
+                }
+                wiring DWiringDescriptor {
+                    from Bar.list.id
+                    to   Bar.use.id
+                }
+            }
+            """;
+
+        AssertCompilesEndToEndThroughCodeEmitterTestsAndSourceGenerator(dsl, "helper-type-collision.dsl");
+    }
+
+    private static void AssertCompilesEndToEndThroughCodeEmitterTestsAndSourceGenerator(string dsl, string fileName)
+    {
+        CompilationResult compiled = KernelDslParser.Compile(dsl, fileName);
+        Assert.True(compiled.Success, string.Join("\n", compiled.Diagnostics.Select(d => d.FormatMsBuild())));
+
+        var codeArtifacts = CSharpCodeEmitter.Emit(compiled.Document!);
+        var xunitArtifacts = TestSuiteEmitter.Emit(compiled.Document!, TestFrameworkKind.XUnit);
+
+        var uniqueCodeFiles = new HashSet<string>(codeArtifacts.Select(a => a.FileName), StringComparer.OrdinalIgnoreCase);
+        Assert.Equal(codeArtifacts.Count, uniqueCodeFiles.Count);
+
+        var uniqueTestFiles = new HashSet<string>(xunitArtifacts.Select(a => a.FileName), StringComparer.OrdinalIgnoreCase);
+        Assert.Equal(xunitArtifacts.Count, uniqueTestFiles.Count);
+
+        var trees = codeArtifacts.Concat(xunitArtifacts)
+            .Select(a => CSharpSyntaxTree.ParseText(a.Content, path: a.FileName))
+            .ToArray();
+        var compilation = CSharpCompilation.Create(
+            "EndToEndCollisionCheck",
+            trees,
+            GetCoreMetadataReferences(),
+            new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary));
+        using var ms = new MemoryStream();
+        var emit = compilation.Emit(ms);
+        Assert.True(emit.Success, string.Join("\n", emit.Diagnostics.Where(d => d.Severity == DiagnosticSeverity.Error)));
+
+        GeneratorDriver driver = CSharpGeneratorDriver.Create(
+            generators: new[] { new KernelDslIncrementalGenerator().AsSourceGenerator() },
+            additionalTexts: new AdditionalText[] { new InMemoryAdditionalText(fileName, dsl) });
+        var baseComp = CSharpCompilation.Create(
+            "EndToEndSourceGenCheck",
+            Array.Empty<SyntaxTree>(),
+            GetCoreMetadataReferences(),
+            new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary));
+        driver.RunGeneratorsAndUpdateCompilation(baseComp, out Compilation outputComp, out ImmutableArray<Diagnostic> genDiags);
+        Assert.Empty(genDiags);
+        Assert.Empty(outputComp.GetDiagnostics().Where(d => d.Severity == DiagnosticSeverity.Error));
+    }
 }

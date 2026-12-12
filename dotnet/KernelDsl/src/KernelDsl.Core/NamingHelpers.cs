@@ -17,8 +17,115 @@ public enum TestFrameworkKind
 public sealed record EmitOptions(string? RootNamespace = null);
 
 /// <summary>
+/// Single case-insensitive collision domain for a C# scope (namespace, class, enum, test class, or emitted hint-name set).
+/// Guarantees that every symbol or filename reserved in the scope is unique even under case-insensitive rules
+/// (Roslyn <c>AddSource</c> hintNames and Windows NTFS filenames).
+/// </summary>
+internal sealed class SymbolScope
+{
+    private readonly HashSet<string> _used;
+
+    public SymbolScope(IEnumerable<string>? reserved = null)
+    {
+        _used = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        if (reserved is not null)
+        {
+            foreach (string r in reserved)
+            {
+                _used.Add(NamingHelpers.StripLeadingAt(r));
+            }
+        }
+    }
+
+    public bool TryReserveExact(string name) => _used.Add(NamingHelpers.StripLeadingAt(name));
+
+    public string Reserve(string preferredIdentifier, string? rawFallback = null)
+    {
+        string cleanPreferred = NamingHelpers.StripLeadingAt(preferredIdentifier);
+        if (_used.Add(cleanPreferred))
+        {
+            return NamingHelpers.EscapeIfKeyword(cleanPreferred);
+        }
+
+        if (rawFallback is not null)
+        {
+            string cleanFallback = NamingHelpers.StripLeadingAt(rawFallback);
+            if (NamingHelpers.IsSingleIdentifier(cleanFallback) && _used.Add(cleanFallback))
+            {
+                return NamingHelpers.EscapeIfKeyword(cleanFallback);
+            }
+        }
+
+        int suffix = 2;
+        while (true)
+        {
+            string candidate = $"{cleanPreferred}_{suffix}";
+            if (_used.Add(candidate))
+            {
+                return NamingHelpers.EscapeIfKeyword(candidate);
+            }
+            suffix++;
+        }
+    }
+
+    public string ReservePrefixed(string prefix, string preferredSuffix, string? rawFallbackSuffix = null)
+    {
+        string cleanPreferred = $"{prefix}{NamingHelpers.StripLeadingAt(preferredSuffix)}";
+        if (_used.Add(cleanPreferred))
+        {
+            return cleanPreferred;
+        }
+
+        if (rawFallbackSuffix is not null)
+        {
+            string cleanFallback = $"{prefix}{NamingHelpers.StripLeadingAt(rawFallbackSuffix)}";
+            if (NamingHelpers.IsSingleIdentifier(cleanFallback) && _used.Add(cleanFallback))
+            {
+                return cleanFallback;
+            }
+        }
+
+        int suffix = 2;
+        while (true)
+        {
+            string candidate = $"{cleanPreferred}_{suffix}";
+            if (_used.Add(candidate))
+            {
+                return candidate;
+            }
+            suffix++;
+        }
+    }
+
+    public string ReserveFileName(string stem, string extension)
+    {
+        string candidate = $"{stem}{extension}";
+        if (_used.Add(candidate))
+        {
+            return candidate;
+        }
+        int suffix = 2;
+        while (true)
+        {
+            string numbered = $"{stem}_{suffix}{extension}";
+            if (_used.Add(numbered))
+            {
+                return numbered;
+            }
+            suffix++;
+        }
+    }
+}
+
+internal sealed record GuardSymbolNames(string PropertyName, string PartialHookName, string EvaluatorName);
+
+internal sealed record ActionSymbolNames(string PropertyName, string PartialHookName, string InvokerName);
+
+/// <summary>
 /// Shared, collision-free C# identifier mapping for a <see cref="KernelDocument"/>,
 /// consumed identically by <see cref="CSharpCodeEmitter"/> and <see cref="TestSuiteEmitter"/>.
+/// Every emitted C# namespace, type, member, enum value, and helper type is reserved through
+/// a single <see cref="SymbolScope"/> per scope so CS0101/CS0102/CS0111/CS0542 are impossible.
 /// </summary>
 internal sealed class DocumentNameMap
 {
@@ -30,7 +137,8 @@ internal sealed class DocumentNameMap
 
     public static DocumentNameMap Build(KernelDocument document, EmitOptions? options)
     {
-        var domainIds = NamingHelpers.BuildUniqueIdentifierMap(document.Domains.Select(d => d.Name));
+        var domainScope = new SymbolScope();
+        var domainIds = NamingHelpers.ReserveGroupInScope(document.Domains.Select(d => d.Name), domainScope);
         var map = new Dictionary<DomainDecl, DomainNameMap>();
         foreach (DomainDecl domain in document.Domains)
         {
@@ -48,6 +156,8 @@ internal sealed class DomainNameMap
 {
     public string DomainName { get; }
     public string Namespace { get; }
+    public string? WiringDescriptorName { get; }
+    public string? WiringsClassName { get; }
     private readonly Dictionary<ModelDecl, ModelNameMap> _models;
     private readonly Dictionary<ServiceDecl, ServiceNameMap> _services;
     public Dictionary<string, string> EventNames { get; }
@@ -55,12 +165,16 @@ internal sealed class DomainNameMap
     private DomainNameMap(
         string domainName,
         string ns,
+        string? wiringDescriptorName,
+        string? wiringsClassName,
         Dictionary<ModelDecl, ModelNameMap> models,
         Dictionary<ServiceDecl, ServiceNameMap> services,
         Dictionary<string, string> eventNames)
     {
         DomainName = domainName;
         Namespace = ns;
+        WiringDescriptorName = wiringDescriptorName;
+        WiringsClassName = wiringsClassName;
         _models = models;
         _services = services;
         EventNames = eventNames;
@@ -72,75 +186,69 @@ internal sealed class DomainNameMap
 
     public static DomainNameMap Build(DomainDecl domain, string domainCsName, string ns)
     {
-        // All top-level type names in the domain namespace share one reservation set so models,
-        // state enums, services, events, and generated helper types can never collide.
-        var usedTypes = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-        if (!domain.Wirings.IsEmpty)
-        {
-            string dClean = NamingHelpers.StripLeadingAt(domainCsName);
-            usedTypes.Add($"{dClean}WiringDescriptor");
-            usedTypes.Add($"{dClean}Wirings");
-        }
+        // ONE shared collision domain for EVERY top-level type emitted in this namespace:
+        // model classes, transition-rule records, state enums, enum extensions,
+        // service helper types (5 per service), event records, and wiring types.
+        var typeScope = new SymbolScope();
 
         var statefulModels = domain.Levels.SelectMany(l => l.Models)
             .Where(m => m.States is not null && !m.States.States.IsEmpty)
             .ToList();
         var allServices = domain.Levels.SelectMany(l => l.Services).ToList();
 
-        // Reserve model class names first
-        var modelClassNames = NamingHelpers.BuildUniqueIdentifierMap(
-            statefulModels.Select(m => m.Name),
-            usedTypes);
-        foreach (string v in modelClassNames.Values)
-        {
-            string clean = NamingHelpers.StripLeadingAt(v);
-            usedTypes.Add(clean);
-            usedTypes.Add($"{clean}TransitionRule");
-        }
+        // 1. Reserve primary model class names first so user-declared models keep their natural names.
+        var modelKeys = statefulModels.Select((m, i) => $"{i}::{m.Name}").ToList();
+        var modelClassByKey = NamingHelpers.ReserveGroupInScope(
+            modelKeys,
+            typeScope,
+            baseNameSelector: key => NamingHelpers.ToPascalCase(ExtractSuffix(key)),
+            rawFallbackSelector: ExtractSuffix);
 
-        // Reserve state enum names across all models in the domain
+        // 2. Reserve each model's state enum name in the SAME namespace scope.
         var enumRawByModel = new Dictionary<ModelDecl, string>();
         foreach (ModelDecl m in statefulModels)
         {
             enumRawByModel[m] = NamingHelpers.ResolveRawStateEnumName(m);
         }
-        var enumNameByModel = new Dictionary<ModelDecl, string>();
-        var enumKeyToAssigned = NamingHelpers.BuildUniqueIdentifierMap(
-            statefulModels.Select(m => $"{m.Name}::{enumRawByModel[m]}"),
-            usedTypes,
-            baseNameSelector: key => NamingHelpers.ToPascalCase(key.Substring(key.IndexOf("::", StringComparison.Ordinal) + 2)),
-            rawFallbackSelector: key => key.Substring(key.IndexOf("::", StringComparison.Ordinal) + 2));
-        foreach (ModelDecl m in statefulModels)
+        var enumKeys = statefulModels.Select((m, i) => $"{i}::{enumRawByModel[m]}").ToList();
+        var enumNameByKey = NamingHelpers.ReserveGroupInScope(
+            enumKeys,
+            typeScope,
+            baseNameSelector: key => NamingHelpers.ToPascalCase(ExtractSuffix(key)),
+            rawFallbackSelector: ExtractSuffix);
+
+        // 3. Reserve every model's generated helper types (TransitionRule record + Enum Extensions class).
+        var ruleRecordByModel = new Dictionary<ModelDecl, string>();
+        var enumExtByModel = new Dictionary<ModelDecl, string>();
+        for (int i = 0; i < statefulModels.Count; i++)
         {
-            string assigned = enumKeyToAssigned[$"{m.Name}::{enumRawByModel[m]}"];
-            enumNameByModel[m] = assigned;
-            string clean = NamingHelpers.StripLeadingAt(assigned);
-            usedTypes.Add(clean);
-            usedTypes.Add($"{clean}Extensions");
+            ModelDecl m = statefulModels[i];
+            string modelClean = NamingHelpers.StripLeadingAt(modelClassByKey[modelKeys[i]]);
+            string enumClean = NamingHelpers.StripLeadingAt(enumNameByKey[enumKeys[i]]);
+            ruleRecordByModel[m] = typeScope.Reserve($"{modelClean}TransitionRule");
+            enumExtByModel[m] = typeScope.Reserve($"{enumClean}Extensions");
         }
 
-        // Reserve service names across all services in the domain
-        var serviceKeys = allServices.Select((s, i) => $"{i}::{s.Name}").ToList();
-        var serviceAssigned = NamingHelpers.BuildUniqueIdentifierMap(
-            serviceKeys,
-            usedTypes,
-            baseNameSelector: key => NamingHelpers.ToPascalCase(key.Substring(key.IndexOf("::", StringComparison.Ordinal) + 2)),
-            rawFallbackSelector: key => key.Substring(key.IndexOf("::", StringComparison.Ordinal) + 2));
+        // 4. Reserve all 5 generated helper types per service in the SAME namespace scope.
+        var serviceBaseNames = NamingHelpers.ReserveGroupInScope(
+            allServices.Select((s, i) => $"{i}::{s.Name}"),
+            new SymbolScope(),
+            baseNameSelector: key => NamingHelpers.ToPascalCase(ExtractSuffix(key)),
+            rawFallbackSelector: ExtractSuffix);
         var services = new Dictionary<ServiceDecl, ServiceNameMap>();
         for (int i = 0; i < allServices.Count; i++)
         {
             ServiceDecl svc = allServices[i];
-            string svcName = serviceAssigned[serviceKeys[i]];
-            string clean = NamingHelpers.StripLeadingAt(svcName);
-            usedTypes.Add($"{clean}OperationStatus");
-            usedTypes.Add($"{clean}OperationDescriptor");
-            usedTypes.Add($"{clean}OperationNotBuiltException");
-            usedTypes.Add($"{clean}UnknownOperationException");
-            usedTypes.Add($"{clean}Catalog");
-            services[svc] = ServiceNameMap.Build(svc, svcName);
+            string svcStem = NamingHelpers.StripLeadingAt(serviceBaseNames[$"{i}::{svc.Name}"]);
+            string statusEnum = typeScope.Reserve($"{svcStem}OperationStatus");
+            string descriptor = typeScope.Reserve($"{svcStem}OperationDescriptor");
+            string notBuiltEx = typeScope.Reserve($"{svcStem}OperationNotBuiltException");
+            string unknownOpEx = typeScope.Reserve($"{svcStem}UnknownOperationException");
+            string catalogClass = typeScope.Reserve($"{svcStem}Catalog");
+            services[svc] = ServiceNameMap.Build(svc, svcStem, statusEnum, descriptor, notBuiltEx, unknownOpEx, catalogClass);
         }
 
-        // Collect all emitted event names across the domain
+        // 5. Reserve all emitted event record names in the SAME namespace scope.
         var rawEvents = new List<string>();
         var expandedByModel = new Dictionary<ModelDecl, EquatableArray<TransitionDecl>>();
         foreach (ModelDecl m in statefulModels)
@@ -155,135 +263,218 @@ internal sealed class DomainNameMap
                 }
             }
         }
-        var eventNames = NamingHelpers.BuildUniqueIdentifierMap(rawEvents, usedTypes);
-        foreach (string v in eventNames.Values)
+        var eventNames = NamingHelpers.ReserveGroupInScope(rawEvents, typeScope);
+
+        // 6. Reserve wiring helper types in the SAME namespace scope.
+        string? wiringDescriptorName = null;
+        string? wiringsClassName = null;
+        if (!domain.Wirings.IsEmpty)
         {
-            usedTypes.Add(NamingHelpers.StripLeadingAt(v));
+            string dClean = NamingHelpers.StripLeadingAt(domainCsName);
+            wiringDescriptorName = typeScope.Reserve($"{dClean}WiringDescriptor");
+            wiringsClassName = typeScope.Reserve($"{dClean}Wirings");
         }
 
         var models = new Dictionary<ModelDecl, ModelNameMap>();
-        foreach (ModelDecl m in statefulModels)
+        for (int i = 0; i < statefulModels.Count; i++)
         {
-            models[m] = ModelNameMap.Build(m, modelClassNames[m.Name], enumNameByModel[m], expandedByModel[m]);
+            ModelDecl m = statefulModels[i];
+            models[m] = ModelNameMap.Build(
+                m,
+                modelClassByKey[modelKeys[i]],
+                ruleRecordByModel[m],
+                enumNameByKey[enumKeys[i]],
+                enumExtByModel[m],
+                expandedByModel[m]);
         }
 
-        return new DomainNameMap(domainCsName, ns, models, services, eventNames);
+        return new DomainNameMap(
+            domainCsName,
+            ns,
+            wiringDescriptorName,
+            wiringsClassName,
+            models,
+            services,
+            eventNames);
     }
+
+    private static string ExtractSuffix(string key) =>
+        key.Substring(key.IndexOf("::", StringComparison.Ordinal) + 2);
 }
 
 internal sealed class ModelNameMap
 {
     public string ClassName { get; }
+    public string RuleRecordName { get; }
     public string EnumName { get; }
+    public string EnumExtensionsName { get; }
     public string StatePropertyName { get; }
+    public string? CurrentStateAliasName { get; }
     public EquatableArray<TransitionDecl> ExpandedTransitions { get; }
     public Dictionary<string, string> StateMembers { get; }
     public Dictionary<string, string> TriggerMethods { get; }
-    public Dictionary<string, string> GuardSuffixes { get; }
-    public Dictionary<string, string> ActionSuffixes { get; }
+    public Dictionary<string, GuardSymbolNames> Guards { get; }
+    public Dictionary<string, ActionSymbolNames> Actions { get; }
 
     private ModelNameMap(
         string className,
+        string ruleRecordName,
         string enumName,
+        string enumExtensionsName,
         string statePropertyName,
+        string? currentStateAliasName,
         EquatableArray<TransitionDecl> expandedTransitions,
         Dictionary<string, string> stateMembers,
         Dictionary<string, string> triggerMethods,
-        Dictionary<string, string> guardSuffixes,
-        Dictionary<string, string> actionSuffixes)
+        Dictionary<string, GuardSymbolNames> guards,
+        Dictionary<string, ActionSymbolNames> actions)
     {
         ClassName = className;
+        RuleRecordName = ruleRecordName;
         EnumName = enumName;
+        EnumExtensionsName = enumExtensionsName;
         StatePropertyName = statePropertyName;
+        CurrentStateAliasName = currentStateAliasName;
         ExpandedTransitions = expandedTransitions;
         StateMembers = stateMembers;
         TriggerMethods = triggerMethods;
-        GuardSuffixes = guardSuffixes;
-        ActionSuffixes = actionSuffixes;
+        Guards = guards;
+        Actions = actions;
     }
 
     public static ModelNameMap Build(
         ModelDecl model,
         string className,
+        string ruleRecordName,
         string enumName,
+        string enumExtensionsName,
         EquatableArray<TransitionDecl> expanded)
     {
-        var stateMembers = NamingHelpers.BuildUniqueIdentifierMap(model.States!.States.Select(s => s.Name));
+        // Enum member scope (one collision domain for all states of this model)
+        var enumScope = new SymbolScope();
+        var stateMembers = NamingHelpers.ReserveGroupInScope(model.States!.States.Select(s => s.Name), enumScope);
 
-        string stateProp = NamingHelpers.ResolveStatePropertyName(model);
-        var reservedClassMembers = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
+        // Class member scope: ONE shared collision domain for EVERY member emitted inside `class <Model>`:
+        // class name itself (prevents CS0542), built-in runtime members, state property, trigger methods,
+        // guard properties/partial hooks/evaluators, and action properties/partial hooks/invokers.
+        var memberScope = new SymbolScope(new[]
         {
             NamingHelpers.StripLeadingAt(className),
-            NamingHelpers.StripLeadingAt(stateProp),
-            "CurrentState",
+            "_emittedEvents",
             "EmittedEvents",
             "TransitionTable",
             "AllowedTargets",
             "OnTransitioned"
-        };
+        });
 
+        string desiredStateProp = NamingHelpers.ResolveStatePropertyName(model);
+        string stateProp = memberScope.Reserve(desiredStateProp, model.States.StateFieldName);
+        string? currentStateAlias = memberScope.TryReserveExact("CurrentState") ? "CurrentState" : null;
+
+        // Reserve all trigger methods in the shared class member scope.
         var triggers = expanded.Select(t => t.Trigger).Distinct(StringComparer.Ordinal).ToList();
-        var triggerMethods = NamingHelpers.BuildUniqueIdentifierMap(triggers, reservedClassMembers);
-        foreach (string v in triggerMethods.Values)
-        {
-            reservedClassMembers.Add(NamingHelpers.StripLeadingAt(v));
-        }
+        var triggerMethods = NamingHelpers.ReserveGroupInScope(triggers, memberScope);
 
-        var guards = expanded
+        // Reserve complete emitted guard member names (Guard*, OnCheck*, Evaluate*) in the SAME member scope.
+        var guardKeys = expanded
             .Where(t => NamingHelpers.IsSingleIdentifier(t.Condition))
             .Select(t => t.Condition!.Trim())
             .Distinct(StringComparer.Ordinal)
             .OrderBy(s => s, StringComparer.Ordinal)
             .ToList();
-        var guardRawMap = NamingHelpers.BuildUniqueIdentifierMap(guards);
-        var guardSuffixes = guardRawMap.ToDictionary(
-            kv => kv.Key,
-            kv => NamingHelpers.StripLeadingAt(kv.Value),
-            StringComparer.Ordinal);
+        var guards = new Dictionary<string, GuardSymbolNames>(StringComparer.Ordinal);
+        foreach (string rawGuard in guardKeys)
+        {
+            string baseSuffix = NamingHelpers.StripLeadingAt(NamingHelpers.ToPascalCase(rawGuard));
+            string propName = memberScope.ReservePrefixed("Guard", baseSuffix, rawGuard);
+            string hookName = memberScope.ReservePrefixed("OnCheck", baseSuffix, rawGuard);
+            string evalName = memberScope.ReservePrefixed("Evaluate", baseSuffix, rawGuard);
+            guards[rawGuard] = new GuardSymbolNames(propName, hookName, evalName);
+        }
 
-        var actions = expanded
+        // Reserve complete emitted action member names (Action*, OnDo*, Invoke*) in the SAME member scope.
+        var actionKeys = expanded
             .SelectMany(t => t.Actions)
             .Select(a => a.Name)
             .Distinct(StringComparer.Ordinal)
             .OrderBy(s => s, StringComparer.Ordinal)
             .ToList();
-        var actionRawMap = NamingHelpers.BuildUniqueIdentifierMap(actions);
-        var actionSuffixes = actionRawMap.ToDictionary(
-            kv => kv.Key,
-            kv => NamingHelpers.StripLeadingAt(kv.Value),
-            StringComparer.Ordinal);
+        var actions = new Dictionary<string, ActionSymbolNames>(StringComparer.Ordinal);
+        foreach (string rawAction in actionKeys)
+        {
+            string baseSuffix = NamingHelpers.StripLeadingAt(NamingHelpers.ToPascalCase(rawAction));
+            string propName = memberScope.ReservePrefixed("Action", baseSuffix, rawAction);
+            string hookName = memberScope.ReservePrefixed("OnDo", baseSuffix, rawAction);
+            string invokeName = memberScope.ReservePrefixed("Invoke", baseSuffix, rawAction);
+            actions[rawAction] = new ActionSymbolNames(propName, hookName, invokeName);
+        }
 
         return new ModelNameMap(
             className,
+            ruleRecordName,
             enumName,
+            enumExtensionsName,
             stateProp,
+            currentStateAlias,
             expanded,
             stateMembers,
             triggerMethods,
-            guardSuffixes,
-            actionSuffixes);
+            guards,
+            actions);
     }
 }
 
 internal sealed class ServiceNameMap
 {
-    public string ServiceName { get; }
+    public string ServiceStem { get; }
+    public string StatusEnumName { get; }
+    public string DescriptorName { get; }
+    public string NotBuiltExceptionName { get; }
+    public string UnknownOperationExceptionName { get; }
+    public string CatalogClassName { get; }
     public Dictionary<string, string> OperationSuffixes { get; }
 
-    private ServiceNameMap(string serviceName, Dictionary<string, string> operationSuffixes)
+    private ServiceNameMap(
+        string serviceStem,
+        string statusEnumName,
+        string descriptorName,
+        string notBuiltExceptionName,
+        string unknownOperationExceptionName,
+        string catalogClassName,
+        Dictionary<string, string> operationSuffixes)
     {
-        ServiceName = serviceName;
+        ServiceStem = serviceStem;
+        StatusEnumName = statusEnumName;
+        DescriptorName = descriptorName;
+        NotBuiltExceptionName = notBuiltExceptionName;
+        UnknownOperationExceptionName = unknownOperationExceptionName;
+        CatalogClassName = catalogClassName;
         OperationSuffixes = operationSuffixes;
     }
 
-    public static ServiceNameMap Build(ServiceDecl service, string serviceName)
+    public static ServiceNameMap Build(
+        ServiceDecl service,
+        string serviceStem,
+        string statusEnumName,
+        string descriptorName,
+        string notBuiltExceptionName,
+        string unknownOperationExceptionName,
+        string catalogClassName)
     {
-        var raw = NamingHelpers.BuildUniqueIdentifierMap(service.Operations.Select(o => o.Name));
+        var opScope = new SymbolScope();
+        var raw = NamingHelpers.ReserveGroupInScope(service.Operations.Select(o => o.Name), opScope);
         var suffixes = raw.ToDictionary(
             kv => kv.Key,
             kv => NamingHelpers.StripLeadingAt(kv.Value),
             StringComparer.Ordinal);
-        return new ServiceNameMap(serviceName, suffixes);
+        return new ServiceNameMap(
+            serviceStem,
+            statusEnumName,
+            descriptorName,
+            notBuiltExceptionName,
+            unknownOperationExceptionName,
+            catalogClassName,
+            suffixes);
     }
 }
 
@@ -331,14 +522,14 @@ internal static class NamingHelpers
         identifier.StartsWith("@", StringComparison.Ordinal) ? identifier.Substring(1) : identifier;
 
     /// <summary>
-    /// Deterministically maps a set of distinct raw DSL keys into collision-free C# identifiers.
-    /// Non-colliding identifiers keep their clean <see cref="ToPascalCase"/> name; colliding identifiers
-    /// are disambiguated deterministically using case-insensitive reservation (protecting C# symbols,
-    /// Roslyn <c>AddSource</c> hintNames, and Windows NTFS filenames simultaneously).
+    /// Reserves a group of raw keys inside a shared <see cref="SymbolScope"/>:
+    /// non-colliding keys get their clean PascalCase name first, exact verbatim PascalCase matches
+    /// claim their name next inside colliding groups, and remaining colliding keys fall back to
+    /// their raw DSL identifier (preserving underscores) or numbered <c>_2</c>, <c>_3</c> suffixes.
     /// </summary>
-    public static Dictionary<string, string> BuildUniqueIdentifierMap(
+    public static Dictionary<string, string> ReserveGroupInScope(
         IEnumerable<string> rawKeys,
-        IEnumerable<string>? reservedNames = null,
+        SymbolScope scope,
         Func<string, string>? baseNameSelector = null,
         Func<string, string>? rawFallbackSelector = null)
     {
@@ -352,15 +543,6 @@ internal static class NamingHelpers
             if (seenRaw.Add(raw))
             {
                 distinct.Add(raw);
-            }
-        }
-
-        var used = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-        if (reservedNames is not null)
-        {
-            foreach (string r in reservedNames)
-            {
-                used.Add(StripLeadingAt(r));
             }
         }
 
@@ -378,18 +560,18 @@ internal static class NamingHelpers
 
         var map = new Dictionary<string, string>(StringComparer.Ordinal);
 
-        // Pass 1: assign non-colliding groups their clean PascalCase name.
+        // Pass 1: non-colliding groups get their clean PascalCase name when available in scope.
         foreach (string raw in distinct)
         {
             string pascal = baseNameSelector(raw);
             string baseKey = StripLeadingAt(pascal);
-            if (groups[baseKey].Count == 1 && used.Add(baseKey))
+            if (groups[baseKey].Count == 1 && scope.TryReserveExact(baseKey))
             {
                 map[raw] = pascal;
             }
         }
 
-        // Pass 1b: inside colliding groups, give exact verbatim PascalCase matches first claim.
+        // Pass 1b: inside colliding groups, verbatim PascalCase matches claim their name first.
         foreach (string raw in distinct)
         {
             if (map.ContainsKey(raw))
@@ -399,41 +581,22 @@ internal static class NamingHelpers
             string pascal = baseNameSelector(raw);
             string baseKey = StripLeadingAt(pascal);
             string fallbackRaw = rawFallbackSelector(raw);
-            if (string.Equals(fallbackRaw, baseKey, StringComparison.Ordinal) && used.Add(baseKey))
+            if (string.Equals(fallbackRaw, baseKey, StringComparison.Ordinal) && scope.TryReserveExact(baseKey))
             {
                 map[raw] = pascal;
             }
         }
 
-        // Pass 2: deterministically disambiguate remaining colliding or reserved names.
+        // Pass 2: disambiguate remaining colliding or already-reserved names inside the shared scope.
         foreach (string raw in distinct)
         {
             if (map.ContainsKey(raw))
             {
                 continue;
             }
-
             string pascal = baseNameSelector(raw);
-            string baseKey = StripLeadingAt(pascal);
-            string rawKey = StripLeadingAt(rawFallbackSelector(raw));
-
-            if (IsSingleIdentifier(rawKey) && used.Add(rawKey))
-            {
-                map[raw] = EscapeIfKeyword(rawKey);
-                continue;
-            }
-
-            int suffix = 2;
-            while (true)
-            {
-                string candidate = $"{baseKey}_{suffix}";
-                if (used.Add(candidate))
-                {
-                    map[raw] = EscapeIfKeyword(candidate);
-                    break;
-                }
-                suffix++;
-            }
+            string fallbackRaw = rawFallbackSelector(raw);
+            map[raw] = scope.Reserve(pascal, fallbackRaw);
         }
 
         return map;

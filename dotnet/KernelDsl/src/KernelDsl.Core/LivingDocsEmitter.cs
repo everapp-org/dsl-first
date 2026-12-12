@@ -15,7 +15,8 @@ public static class LivingDocsEmitter
     public static IReadOnlyList<GeneratedArtifact> Emit(KernelDocument document)
     {
         var artifacts = new List<GeneratedArtifact>();
-        var domainFiles = NamingHelpers.BuildUniqueIdentifierMap(document.Domains.Select(d => d.Name));
+        var docScope = new SymbolScope();
+        var domainFiles = NamingHelpers.ReserveGroupInScope(document.Domains.Select(d => d.Name), docScope);
         foreach (DomainDecl domain in document.Domains)
         {
             string fileStem = NamingHelpers.StripLeadingAt(domainFiles[domain.Name]);

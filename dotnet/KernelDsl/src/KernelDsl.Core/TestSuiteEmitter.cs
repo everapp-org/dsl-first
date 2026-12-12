@@ -28,6 +28,7 @@ public static class TestSuiteEmitter
         EmitOptions? options = null)
     {
         var artifacts = new List<GeneratedArtifact>();
+        var fileScope = new SymbolScope();
         DocumentNameMap docNames = DocumentNameMap.Build(document, options);
 
         foreach (DomainDecl domain in document.Domains)
@@ -36,6 +37,7 @@ public static class TestSuiteEmitter
             string codeNs = domainNames.Namespace;
             string testNs = $"{codeNs}.Tests";
             string domainFilePrefix = NamingHelpers.StripLeadingAt(domainNames.DomainName);
+            var testTypeScope = new SymbolScope();
 
             foreach (LevelDecl level in domain.Levels)
             {
@@ -46,7 +48,7 @@ public static class TestSuiteEmitter
                         continue;
                     }
                     ModelNameMap modelNames = domainNames.ForModel(model);
-                    artifacts.Add(EmitModelTests(domain, domainFilePrefix, model, modelNames, codeNs, testNs, framework, document.FilePath));
+                    artifacts.Add(EmitModelTests(domain, domainFilePrefix, fileScope, testTypeScope, model, modelNames, codeNs, testNs, framework, document.FilePath));
                 }
 
                 foreach (ServiceDecl service in level.Services)
@@ -54,7 +56,7 @@ public static class TestSuiteEmitter
                     if (service.Operations.Any(o => o.Status == OperationStatus.NotBuilt))
                     {
                         ServiceNameMap svcNames = domainNames.ForService(service);
-                        artifacts.Add(EmitServiceTests(domain, domainFilePrefix, service, svcNames, codeNs, testNs, framework, document.FilePath));
+                        artifacts.Add(EmitServiceTests(domain, domainFilePrefix, fileScope, testTypeScope, service, svcNames, codeNs, testNs, framework, document.FilePath));
                     }
                 }
             }
@@ -66,6 +68,8 @@ public static class TestSuiteEmitter
     private static GeneratedArtifact EmitModelTests(
         DomainDecl domain,
         string domainFilePrefix,
+        SymbolScope fileScope,
+        SymbolScope testTypeScope,
         ModelDecl model,
         ModelNameMap modelNames,
         string codeNs,
@@ -76,30 +80,34 @@ public static class TestSuiteEmitter
         string modelName = modelNames.ClassName;
         string modelClean = NamingHelpers.StripLeadingAt(modelName);
         string enumName = modelNames.EnumName;
-        string enumClean = NamingHelpers.StripLeadingAt(enumName);
         string statePropName = modelNames.StatePropertyName;
         string initialMember = modelNames.StateMembers[model.EffectiveInitialState!];
         EquatableArray<TransitionDecl> expanded = modelNames.ExpandedTransitions;
+
+        string testClassName = testTypeScope.Reserve($"{modelClean}GeneratedTests");
+        var methodScope = new SymbolScope(new[] { testClassName });
 
         string testAttr = framework == TestFrameworkKind.XUnit ? "[Fact]" : "[Test]";
         string frameworkUsing = framework == TestFrameworkKind.XUnit ? "Xunit" : "NUnit.Framework";
 
         var methods = new List<MemberDeclarationSyntax>();
 
+        string initTest = methodScope.Reserve("StartsInInitialState");
         methods.Add(ParseMemberDeclaration(
             $$"""
             {{testAttr}}
-            public void StartsInInitialState()
+            public void {{initTest}}()
             {
                 var sut = new {{modelName}}();
                 {{FormatAssertEqual(framework, $"{enumName}.{initialMember}", $"sut.{statePropName}")}}
             }
             """)!);
 
+        string tableTest = methodScope.Reserve("TransitionTableMatchesExpandedModel");
         methods.Add(ParseMemberDeclaration(
             $$"""
             {{testAttr}}
-            public void TransitionTableMatchesExpandedModel()
+            public void {{tableTest}}()
             {
                 {{FormatAssertEqual(framework, expanded.Count.ToString(), $"{modelName}.TransitionTable.Count")}}
             }
@@ -108,8 +116,9 @@ public static class TestSuiteEmitter
         var finalStates = model.Finals.SelectMany(f => f.States).Select(s => s.Name).Distinct(StringComparer.Ordinal).ToList();
         if (finalStates.Count > 0)
         {
+            string finalTest = methodScope.Reserve("FinalStatesHaveNoOutgoingTransitions");
             var sb = new StringBuilder();
-            sb.Append($"{testAttr}\npublic void FinalStatesHaveNoOutgoingTransitions()\n{{\n");
+            sb.Append($"{testAttr}\npublic void {finalTest}()\n{{\n");
             foreach (string fs in finalStates)
             {
                 string fsMember = modelNames.StateMembers[fs];
@@ -125,8 +134,9 @@ public static class TestSuiteEmitter
         bool hasWireValues = model.States!.States.Any(s => s.ValueKind != StateValueKind.Unspecified);
         if (hasWireValues)
         {
+            string wireTest = methodScope.Reserve("WireValuesRoundTripCleanly");
             var sb = new StringBuilder();
-            sb.Append($"{testAttr}\npublic void WireValuesRoundTripCleanly()\n{{\n");
+            sb.Append($"{testAttr}\npublic void {wireTest}()\n{{\n");
             int varIdx = 0;
             foreach (StateDecl s in model.States.States)
             {
@@ -136,14 +146,14 @@ public static class TestSuiteEmitter
                 if (s.ValueKind == StateValueKind.None)
                 {
                     sb.Append($"    {FormatAssertNull(framework, $"{enumName}.{member}.ToWireValue()")}\n");
-                    sb.Append($"    {FormatAssertTrue(framework, $"{enumClean}Extensions.TryParseWireValue(null, out var {varName})")}\n");
+                    sb.Append($"    {FormatAssertTrue(framework, $"{modelNames.EnumExtensionsName}.TryParseWireValue(null, out var {varName})")}\n");
                     sb.Append($"    {FormatAssertEqual(framework, $"{enumName}.{member}", varName)}\n");
                 }
                 else if (s.ValueKind == StateValueKind.Literal && s.LiteralValue is not null)
                 {
                     string lit = NamingHelpers.EscapeStringLiteral(s.LiteralValue);
                     sb.Append($"    {FormatAssertEqual(framework, lit, $"{enumName}.{member}.ToWireValue()")}\n");
-                    sb.Append($"    {FormatAssertTrue(framework, $"{enumClean}Extensions.TryParseWireValue({lit}, out var {varName})")}\n");
+                    sb.Append($"    {FormatAssertTrue(framework, $"{modelNames.EnumExtensionsName}.TryParseWireValue({lit}, out var {varName})")}\n");
                     sb.Append($"    {FormatAssertEqual(framework, $"{enumName}.{member}", varName)}\n");
                 }
             }
@@ -169,13 +179,14 @@ public static class TestSuiteEmitter
             string targetSuffix = NamingHelpers.StripLeadingAt(targetMember);
             string call = isMultiTarget ? $"sut.{methodName}({enumName}.{targetMember})" : $"sut.{methodName}()";
 
+            string posName = methodScope.Reserve($"Transition_{idx}_{srcSuffix}_To_{targetSuffix}_On_{methodSuffix}_Succeeds");
             var posSb = new StringBuilder();
-            posSb.Append($"{testAttr}\npublic void Transition_{idx}_{srcSuffix}_To_{targetSuffix}_On_{methodSuffix}_Succeeds()\n{{\n");
+            posSb.Append($"{testAttr}\npublic void {posName}()\n{{\n");
             posSb.Append($"    var sut = new {modelName}();\n");
             if (NamingHelpers.IsSingleIdentifier(t.Condition))
             {
-                string guardSuffix = modelNames.GuardSuffixes[t.Condition!.Trim()];
-                posSb.Append($"    sut.Guard{guardSuffix} = () => true;\n");
+                GuardSymbolNames g = modelNames.Guards[t.Condition!.Trim()];
+                posSb.Append($"    sut.{g.PropertyName} = () => true;\n");
             }
             posSb.Append($"    var next = {call};\n");
             posSb.Append($"    {FormatAssertEqual(framework, $"{enumName}.{targetMember}", "next")}\n");
@@ -185,11 +196,12 @@ public static class TestSuiteEmitter
 
             if (NamingHelpers.IsSingleIdentifier(t.Condition))
             {
-                string guardSuffix = modelNames.GuardSuffixes[t.Condition!.Trim()];
+                GuardSymbolNames g = modelNames.Guards[t.Condition!.Trim()];
+                string negName = methodScope.Reserve($"Transition_{idx}_{srcSuffix}_On_{methodSuffix}_WhenGuardFalse");
                 var negSb = new StringBuilder();
-                negSb.Append($"{testAttr}\npublic void Transition_{idx}_{srcSuffix}_On_{methodSuffix}_WhenGuardFalse()\n{{\n");
+                negSb.Append($"{testAttr}\npublic void {negName}()\n{{\n");
                 negSb.Append($"    var sut = new {modelName}();\n");
-                negSb.Append($"    sut.Guard{guardSuffix} = () => false;\n");
+                negSb.Append($"    sut.{g.PropertyName} = () => false;\n");
                 if (t.ElseTarget is not null)
                 {
                     string elseMember = modelNames.StateMembers[t.ElseTarget];
@@ -205,7 +217,7 @@ public static class TestSuiteEmitter
             }
         }
 
-        var testClass = ClassDeclaration($"{modelClean}GeneratedTests")
+        var testClass = ClassDeclaration(testClassName)
             .AddModifiers(Token(SyntaxKind.PublicKeyword), Token(SyntaxKind.SealedKeyword))
             .AddMembers(methods.ToArray());
 
@@ -220,12 +232,15 @@ public static class TestSuiteEmitter
             new MemberDeclarationSyntax[] { testClass },
             $"// <auto-generated/> {framework} tests derived from {sourcePath} (domain {domain.Name}, model {model.Name}) — do not edit.");
 
-        return new GeneratedArtifact($"{domainFilePrefix}.{modelClean}.Tests.g.cs", content);
+        string fileName = fileScope.ReserveFileName($"{domainFilePrefix}.{modelClean}.Tests", ".g.cs");
+        return new GeneratedArtifact(fileName, content);
     }
 
     private static GeneratedArtifact EmitServiceTests(
         DomainDecl domain,
         string domainFilePrefix,
+        SymbolScope fileScope,
+        SymbolScope testTypeScope,
         ServiceDecl service,
         ServiceNameMap svcNames,
         string codeNs,
@@ -233,7 +248,8 @@ public static class TestSuiteEmitter
         TestFrameworkKind framework,
         string sourcePath)
     {
-        string serviceClean = NamingHelpers.StripLeadingAt(svcNames.ServiceName);
+        string testClassName = testTypeScope.Reserve($"{svcNames.ServiceStem}CatalogGeneratedTests");
+        var methodScope = new SymbolScope(new[] { testClassName });
         string testAttr = framework == TestFrameworkKind.XUnit ? "[Fact]" : "[Test]";
         string frameworkUsing = framework == TestFrameworkKind.XUnit ? "Xunit" : "NUnit.Framework";
 
@@ -248,22 +264,23 @@ public static class TestSuiteEmitter
             string opSuffix = svcNames.OperationSuffixes[op.Name];
             string opLit = NamingHelpers.EscapeStringLiteral(op.Name);
             string reasonLit = NamingHelpers.EscapeStringLiteral(op.Reason ?? "");
-            string exType = $"{serviceClean}OperationNotBuiltException";
+            string exType = svcNames.NotBuiltExceptionName;
+            string testName = methodScope.Reserve($"NotBuiltOperation_{opSuffix}_IsRefusedWithItsReason");
             string assertBlock = framework == TestFrameworkKind.XUnit
-                ? $"var ex = Assert.Throws<{exType}>(() => {serviceClean}Catalog.EnsureBuilt({opLit}));\nAssert.Contains({reasonLit}, ex.Reason);"
-                : $"var ex = Assert.Throws<{exType}>(() => {serviceClean}Catalog.EnsureBuilt({opLit}));\nAssert.That(ex!.Reason, Does.Contain({reasonLit}));";
+                ? $"var ex = Assert.Throws<{exType}>(() => {svcNames.CatalogClassName}.EnsureBuilt({opLit}));\nAssert.Contains({reasonLit}, ex.Reason);"
+                : $"var ex = Assert.Throws<{exType}>(() => {svcNames.CatalogClassName}.EnsureBuilt({opLit}));\nAssert.That(ex!.Reason, Does.Contain({reasonLit}));";
 
             methods.Add(ParseMemberDeclaration(
                 $$"""
                 {{testAttr}}
-                public void NotBuiltOperation_{{opSuffix}}_IsRefusedWithItsReason()
+                public void {{testName}}()
                 {
                     {{assertBlock}}
                 }
                 """)!);
         }
 
-        var testClass = ClassDeclaration($"{serviceClean}CatalogGeneratedTests")
+        var testClass = ClassDeclaration(testClassName)
             .AddModifiers(Token(SyntaxKind.PublicKeyword), Token(SyntaxKind.SealedKeyword))
             .AddMembers(methods.ToArray());
 
@@ -278,7 +295,8 @@ public static class TestSuiteEmitter
             new MemberDeclarationSyntax[] { testClass },
             $"// <auto-generated/> {framework} not-built operation tests derived from {sourcePath} — do not edit.");
 
-        return new GeneratedArtifact($"{domainFilePrefix}.{serviceClean}.Tests.g.cs", content);
+        string fileName = fileScope.ReserveFileName($"{domainFilePrefix}.{svcNames.ServiceStem}.Tests", ".g.cs");
+        return new GeneratedArtifact(fileName, content);
     }
 
     private static string FormatAssertEqual(TestFrameworkKind framework, string expected, string actual) =>
