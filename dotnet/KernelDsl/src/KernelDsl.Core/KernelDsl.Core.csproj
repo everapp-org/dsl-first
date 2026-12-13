@@ -1,0 +1,20 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <TargetFrameworks>netstandard2.0;net10.0</TargetFrameworks>
+    <LangVersion>latest</LangVersion>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
+    <RootNamespace>Everapp.KernelDsl</RootNamespace>
+    <PackageId>Everapp.KernelDsl.Core</PackageId>
+    <Version>1.3.0</Version>
+    <Description>Pure-.NET Kernel DSL v1.3 parser, §6 well-formedness validator, wildcard expander, Roslyn C# 13 emitter, xUnit/NUnit test generator, and Markdown/Mermaid living-docs emitter.</Description>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <!-- Roslyn SyntaxFactory for AST-backed, deterministic pure-LF C# code and test emission -->
+    <PackageReference Include="Microsoft.CodeAnalysis.CSharp" Version="4.12.0" />
+  </ItemGroup>
+
+</Project>

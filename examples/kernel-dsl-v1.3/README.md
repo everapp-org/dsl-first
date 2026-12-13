@@ -1,6 +1,8 @@
 # Kernel DSL v1.3: example models
 
-Three model files in the text syntax of the [Kernel DSL](../../dsl_first_methodology/KERNEL_DSL.md) v1.3. They show the additions of v1.3 to the state machine (§3.3, §3.4, §7.2). There is no generator here. These files are models, not a runnable application.
+Three model files in the text syntax of the [Kernel DSL](../../dsl_first_methodology/KERNEL_DSL.md) v1.3. They show the additions of v1.3 to the state machine (§3.3, §3.4, §7.2).
+
+These three files are compiled and tested directly by the pure-.NET Kernel DSL v1.3 compiler & Roslyn Source Generator in [`dotnet/KernelDsl`](../../dotnet/KernelDsl/README.md) (`dotnet test` in `dotnet/KernelDsl/`).
 
 | file | what it shows |
 |---|---|
