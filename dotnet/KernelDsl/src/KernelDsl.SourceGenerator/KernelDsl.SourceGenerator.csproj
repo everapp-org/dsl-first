@@ -14,6 +14,9 @@
     <RootNamespace>Everapp.KernelDsl.SourceGenerator</RootNamespace>
     <PackageId>Everapp.KernelDsl.SourceGenerator</PackageId>
     <Version>1.3.0</Version>
+    <DevelopmentDependency>true</DevelopmentDependency>
+    <SuppressDependenciesWhenPacking>true</SuppressDependenciesWhenPacking>
+    <PackageReadmeFile>README.md</PackageReadmeFile>
     <Description>Self-contained Roslyn IIncrementalGenerator for Kernel DSL v1.3 (.dsl AdditionalFiles -> typed C# 13 + IDE diagnostics at exact .dsl spans).</Description>
     <!-- Compile KernelDsl.Core sources directly into this single analyzer DLL so csc/VS/Rider
          never need transitive NuGet assembly loading hacks. -->
@@ -35,6 +38,7 @@
     <AdditionalFiles Include="AnalyzerReleases.Shipped.md" />
     <AdditionalFiles Include="AnalyzerReleases.Unshipped.md" />
     <None Include="$(OutputPath)\$(AssemblyName).dll" Pack="true" PackagePath="analyzers/dotnet/cs" Visible="false" />
+    <None Include="..\..\README.md" Pack="true" PackagePath="\" Visible="false" />
   </ItemGroup>
 
 </Project>

@@ -47,6 +47,23 @@ dotnet run --project src/KernelDsl.Cli -- emit-tests ../../examples/kernel-dsl-v
 dotnet run --project src/KernelDsl.Cli -- emit-docs ../../examples/kernel-dsl-v1.3 --out out/docs
 ```
 
+## Installing `kernel-dsl` Once as a Pure-.NET CLI Tool
+
+If your target project only copied `dsl_first_methodology/` (and has only the `.NET` SDK — no Python, no Java), pack and install `Everapp.KernelDsl.Cli` once from a local `.nupkg` (or push the `.nupkg` to your internal NuGet feed):
+
+```powershell
+# Works identically in Windows PowerShell and Linux/macOS bash:
+dotnet pack path/to/dsl-first/dotnet/KernelDsl/src/KernelDsl.Cli -c Release -o ./nupkgs
+dotnet tool install --global --add-source ./nupkgs Everapp.KernelDsl.Cli
+
+# Now validate or emit from ANY .NET project directory:
+kernel-dsl check model/domain.dsl
+kernel-dsl emit-code model/domain.dsl --out generated/code
+kernel-dsl emit-tests model/domain.dsl --out generated/tests --framework xunit
+```
+
+*(You can also run `dotnet pack path/to/dsl-first/dotnet/KernelDsl/src/KernelDsl.SourceGenerator -c Release -o ./nupkgs` to distribute the Roslyn `IIncrementalGenerator` as a single self-contained analyzer `.nupkg`.)*
+
 ## Using the Roslyn Source Generator in Your Own `.csproj`
 
 Reference `KernelDsl.SourceGenerator` as an analyzer and include your `.dsl` models as `<AdditionalFiles>`:

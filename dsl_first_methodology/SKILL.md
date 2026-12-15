@@ -39,7 +39,7 @@ Do not load all files at once. Read [DSL_FIRST_CHECKPOINTS_GUIDE.md](./DSL_FIRST
 
 ## 2. Mandatory Operating Rules (Never Skip)
 
-Even when the user gives a short, informal prompt (*"Build me an app that..."* or *"Extend this repo to C#"*), you must enforce these five guardrails automatically:
+Even when the user gives a short, informal prompt (*"Build me an app that..."* or *"Extend this repo to C#"*), you must enforce these six guardrails automatically:
 
 1. **Separate the 4 Strata on Day 1 ([DSL_FIRST_CHECKPOINTS_GUIDE.md §1](./DSL_FIRST_CHECKPOINTS_GUIDE.md#1-four-boundary-terms-so-levels-never-collide)):**
    - **S3 (`M2`):** Methodology languages (`KERNEL_DSL`, `BEHAVIOR_DSL`, etc.).
@@ -55,6 +55,10 @@ Even when the user gives a short, informal prompt (*"Build me an app that..."* o
    - Run the generated tests and gates. Trace failures to the **model**, the **generator/interpreter**, or **hand-written glue**—never hand-edit generated files.
 5. **Vertical First-Lane Acceptance Before Multi-Lane Fan-Out:**
    - When targeting multiple languages ([TARGET_DSL.md](./TARGET_DSL.md)), complete and verify **Lane 1** (including its top-level deliverable directory tree and outside-consumer smoke test at **Stop 3**) before generating Lane 2+.
+6. **Stay Native to the Target Toolchain (Zero Foreign Runtimes):**
+   - Never ask an end user to install Python, Java, or any foreign runtime that is not part of their target stack.
+   - `tools/check_kernel_grammar.py` and `tools/check_all_grammars.py` are **contributor-only** spec-verification scripts inside the `dsl-first` repository itself — they are **not** user validation tools and are not copied with `dsl_first_methodology/`. Never tell a user *"parse the model with `check_kernel_grammar.py` once Python is available."*
+   - **In a C# / .NET environment** (including locked-down corporate Windows machines with only the `.NET` SDK), parse, validate (§4 + §6), and generate strictly with pure-.NET tools: use [`dotnet/KernelDsl`](../dotnet/KernelDsl/README.md) (`kernel-dsl check`, `dotnet run --project .../KernelDsl.Cli -- check`, or compile-time `KernelDsl.SourceGenerator` via `<AdditionalFiles Include="**/*.dsl" />`), or build an in-solution pure-.NET parser/test gate (e.g. `Superpower` + Roslyn). Zero Python, zero Java.
 
 ---
 
