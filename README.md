@@ -4,13 +4,15 @@
 [![PRs Welcome](https://img.shields.io/badge/PRs-welcome-brightgreen.svg)](#contributing)
 [![Examples](https://img.shields.io/badge/Runnable_Examples-Java%2C%20C%23%2C%20Python%20%26%20Clojure-orange.svg)](examples/)
 
-**Welcome to the home of DSL-First Development.**
+**Welcome to the home of DSL-First Development — AI-assisted modeling powered by deterministic meta-programming.**
 
-Hand your AI coding assistant a written description of what you want (or an existing codebase), and the methodology carries the structured part of the work. The assistant writes a small **model** — a precise description of your application, in a special-purpose language (a **DSL**, domain-specific language) — and an ordinary program, not an AI, expands that model into your application's backbone: the domain classes, the state rules, the workflow skeletons, the tests for all of it, and the documentation. The parts no model can express — the user interface, the bodies of the individual steps, the connections to outside systems — are written as ordinary code that plugs into that backbone. Everything that comes from the model always comes out the same way and cannot drift apart — and producing it costs **cheap computing time instead of expensive AI calls**. **You don't need to know how it works to use it.**
+In this methodology, your AI coding assistant does **not** write your entire codebase line by line. Instead, it distills your specification (or an existing codebase) into a small, formal **domain model** written in a **Domain-Specific Language (DSL)**. From there, **deterministic meta-programs** — compilers, AST-driven code generators, compile-time source generators, or schema-validated interpreters — take over and derive your application's backbone: domain types, state machines, workflow skeletons, test suites, build gates, and living documentation. The parts no model can capture — UI, step bodies, external integrations, custom algorithms — remain ordinary hand-written code that plugs into generated extension points.
+
+Because a deterministic meta-program (not an LLM) performs the expansion, the code, tests, and docs are guaranteed to stay in sync — and regenerating them costs **milliseconds of CPU time instead of expensive, non-deterministic AI tokens**. **You don't need to know meta-programming, compilers, or how the machinery works to use it** — the included `dsl-first` skill drives it for you.
 
 The same model also drives **test automation and QA**: the state machine yields transition coverage, the procedure model yields workflow tests, and the verification model produces living documentation — prose where each claim shows its current pass/fail verdict. See the [QA & Test Automation Guide](dsl_first_methodology/DSL_FIRST_QA_GUIDE.md).
 
-> When the code, the tests, and the docs are all produced from one model, they cannot quietly stop agreeing with each other.
+> When code, tests, and docs are derived by meta-programs from one formal model, they cannot quietly stop agreeing with each other.
 
 > ⭐ **If you find this methodology useful, please star this repo** — it helps others discover it!
 >
@@ -21,6 +23,7 @@ The same model also drives **test automation and QA**: the state machine yields 
 - [Who is this for?](#who-is-this-for)
 - [The problem it solves](#the-problem-it-solves)
 - [How it works](#how-it-works)
+  - [Under the hood: deterministic meta-programming](#under-the-hood-deterministic-meta-programming)
 - [Supported target languages & profiles](#supported-target-languages--profiles)
 - [Getting started](#getting-started)
 - [Pick one use case](#pick-one-use-case)
@@ -39,7 +42,7 @@ The core insight: AI assistants are dramatically more effective when they work f
 
 **It is also for the newcomer joining a legacy project.** Point the assistant at the existing code and it distils a small, readable model of the system: what it manages, the states things pass through, and the rules it enforces. Reading that model is a far shorter path into the project's internals than reading the code itself.
 
-**Any host language.** Your app can be in Java, TypeScript, Python, Go, C#, or Clojure. Each is handled a little differently under the hood, but that is the assistant's concern while applying the methodology, not yours.
+**Any host language.** Your app can be in C#, Java, Python, Clojure, Rust, TypeScript, or Go. Under the hood, each target uses the meta-programming style native to that ecosystem — compile-time code generation (e.g., Roslyn `IIncrementalGenerator`, `JavaPoet`) or data-hosted schema interpretation (e.g., Clojure EDN, YAML/TOML + AST gates) — but if you are just using the methodology, the assistant handles those mechanics for you.
 
 ## The Problem It Solves
 
@@ -51,9 +54,9 @@ In traditional development, the specification, the code, the tests, and the docu
   You provide:  a specification, or an existing codebase
         │
         ▼
-  AI assistant  ──authors──►  model (single source of truth)
+  AI assistant  ──authors──►  formal model (M1 single source of truth)
         │                      │
-        │                      ▼   derived, always the same way
+        │                      ▼   deterministic meta-program (compiler / generator / interpreter)
         │             ┌────────┼─────────┐
         │             ▼        ▼          ▼
         │     core app code  tests       docs
@@ -61,6 +64,19 @@ In traditional development, the specification, the code, the tests, and the docu
         └─────────────┴────────┴──────────┘
             you observe, and prompt for changes
 ```
+
+### Under the Hood: Deterministic Meta-Programming
+
+> **Casual user?** You can skip this section entirely — you never need to write a parser, generator, or compiler rule to use DSL-First. Copy `dsl_first_methodology/` into your project and talk to your assistant in plain language ([Getting Started](#getting-started)).
+
+For engineers and architects who want to know what actually happens behind the scenes, DSL-First separates **probabilistic AI authoring** from **deterministic meta-programming** across four concrete mechanisms:
+
+1. **Formal Metamodels (M2) & Models (M1).** The methodology defines five host-neutral metamodels — [`KERNEL_DSL`](dsl_first_methodology/KERNEL_DSL.md) (domain structure, state machines, operations, wirings), [`BEHAVIOR_DSL`](dsl_first_methodology/BEHAVIOR_DSL.md) (workflows), [`VERIFICATION_DSL`](dsl_first_methodology/VERIFICATION_DSL.md) (checkable claims), [`CATALOG_DSL`](dsl_first_methodology/CATALOG_DSL.md) (declaration tables), and [`TARGET_DSL`](dsl_first_methodology/TARGET_DSL.md) (platform bindings). Your project's `.dsl`, `.yaml`, `.toml`, or `.edn` files are **M1 instances** validated against an EBNF grammar or schema.
+2. **Grammar-Hosted Meta-Programming (Compile-Time / AOT Code Generation).** In statically typed ecosystems, a meta-program runs a classic compiler pipeline: *lexer/parser → immutable typed AST → semantic validator (e.g. `KDSL001`–`KDSL031`, wildcard expansion, reachability & wiring type checks) → AST-driven code emitter*. Rather than fragile string templates, emitters construct typed syntax trees directly — such as Roslyn `SyntaxFactory` inside a `netstandard2.0` `IIncrementalGenerator` ([`dotnet/KernelDsl`](dotnet/KernelDsl/README.md)) or `ANTLR 4` + `JavaPoet` ([`java-antlr-minimal`](examples/java-antlr-minimal/README.md)) — producing source code, xUnit/NUnit/JUnit test suites, and Markdown/Mermaid docs during the normal build.
+3. **Data-Hosted Meta-Programming (Homoiconic / Runtime Interpretation).** In dynamic or data-oriented ecosystems (Clojure EDN, Python TOML, or YAML-hosted Java/C#), the same M2 metamodel is carried as plain structured data validated by a schema and executed directly via multi-level interpreters or reflection — achieving zero-drift derivation with zero generated source files.
+4. **Declarative Gates, Meta-Gates & Planted Failures.** Architectural and conformance rules are declared as data and enforced by static AST checks (`Roslyn`, `JavacTask`, Python `ast`). A **meta-gate** bidirectionally compares *declared gates ↔ implemented gates* so no check can silently disappear, and a **planted-failure** harness intentionally injects defects to prove every gate actually fails when violated.
+
+Generated artifacts expose explicit extension boundaries (`partial` classes/methods, typed guard/action delegates, and thin contract layers) so hand-written code plugs into the generated backbone cleanly and never edits generated files.
 
 ### What gets generated — and what doesn't
 
@@ -200,7 +216,7 @@ dsl-first/
     ├── python-toml-gates/          # Python: the model is TOML; ten declared gates, each proven able to fail
     ├── java-yaml-gates/            # Java: the same application and gates; the model is YAML, wired by reflection
     ├── csharp-yaml-gates/          # C# / .NET: the same application and gates; YAML + reflection + Roslyn AST gates
-    └── kernel-dsl-v1.3/            # Kernel DSL v1.3 model files (no generator); the grammar check reads them
+    └── kernel-dsl-v1.3/            # Kernel DSL v1.3 model files — compiled by dotnet/KernelDsl and validated by tools/check_kernel_grammar.py
 ```
 
 ## Documentation Navigation
@@ -210,9 +226,9 @@ dsl-first/
 * [Kernel DSL Specification v1.3](dsl_first_methodology/KERNEL_DSL.md) — The language for describing what an application **manages**: the things it keeps track of, the states each can be in, and which state changes are allowed. Since v1.2 also: what each operation receives and returns, what is declared and not built yet, and the joins between operations. Since v1.3 also: the initial and final states, the value of each state, the field that holds the state, and a wildcard source `*`.
 * [Behavior DSL Specification v1.0](dsl_first_methodology/BEHAVIOR_DSL.md) — The language for describing what an application **does**: its procedures, step by step, including which steps may run side by side and what happens when a step fails. It is a separate language because describing a process needs different building blocks than describing things and their states.
 * [Verification DSL Specification v1.0](dsl_first_methodology/VERIFICATION_DSL.md) — The language for describing what must **hold**: the checkable claims an application makes about itself, and the **living documentation** derived from them — prose that renders each claim with its current pass/fail verdict. It is a separate language because asserting on a result is foreign to describing things or procedures.
-* [Catalog DSL Specification v0.1 (proposal)](dsl_first_methodology/CATALOG_DSL.md) — *proposal on this branch*: the language for **declaration tables** — typed rows of named things (element catalogs, config keys, device matrices, suite manifests), plus `bind` selection rules and `format` name-grammars that generate renderer+parser pairs.
-* [Target Profile Specification v0.1](dsl_first_methodology/TARGET_DSL.md) — *on this branch*: the platform-binding specification that maps a platform-independent DSL model to concrete host languages (Rust, Java 21++, C# 13 / .NET 10, Python 3.12, TypeScript, JavaScript ESM), runners (`cargo test`, `JUnit 5`, `NUnit 4`, `xUnit`, `pytest`, `@playwright/test`), drivers (`Axum`, `Playwright`, `Selenium`), compile-time tooling (`clippy`, `rustfmt`, JSpecify, Error Prone, NullAway, Roslyn analyzers, `tsc`, `mypy`), and GAKS `@concept` ontologies.
-* [Case study: qa-tafBase](in_depth_docs/case-study-qa-tafbase.md) — *on this branch*: the field report motivating the proposal — a 91.5k-line test framework where declaration tables were the largest modeling surface the stock trio didn't cover.
+* [Catalog DSL Specification v0.1 (proposal)](dsl_first_methodology/CATALOG_DSL.md) — The language for **declaration tables** — typed rows of named things (element catalogs, config keys, device matrices, suite manifests), plus `bind` selection rules and `format` name-grammars that generate renderer+parser pairs.
+* [Target Profile Specification v0.1](dsl_first_methodology/TARGET_DSL.md) — The platform-binding specification that maps a platform-independent DSL model to concrete host languages (Rust, Java 21++, C# 13 / .NET 10, Python 3.12, TypeScript, JavaScript ESM), runners (`cargo test`, `JUnit 5`, `NUnit 4`, `xUnit`, `pytest`, `@playwright/test`), drivers (`Axum`, `Playwright`, `Selenium`), compile-time tooling (`clippy`, `rustfmt`, JSpecify, Error Prone, NullAway, Roslyn analyzers, `tsc`, `mypy`), and GAKS `@concept` ontologies.
+* [Case study: qa-tafBase](in_depth_docs/case-study-qa-tafbase.md) — The field report motivating the Catalog DSL proposal — a 91.5k-line test framework where declaration tables were the largest modeling surface the stock trio didn't cover.
 * [DSL-First Methodology Guide](dsl_first_methodology/DSL_FIRST_METHODOLOGY_GUIDE.md) — The instructions the assistant follows from start to finish: checking your input, interviewing you when needed, writing the model, and producing the code, tests, and docs from it.
 * [DSL-First QA & Test Automation Guide](dsl_first_methodology/DSL_FIRST_QA_GUIDE.md) — How to apply the three DSL languages to QA work: extracting testable specifications from existing code, generating test suites (Gherkin, step definitions, data factories), and producing living documentation with live verdicts. Covers both grammar-hosted (Java) and data-hosted (Clojure) bindings.
 * [DSL-First Gates Guide](dsl_first_methodology/DSL_FIRST_GATES_GUIDE.md) — How the rules that hold a model and its code together are themselves declared, introduced without breaking the build (ratchets), and proven able to fail (planted failures). Also: declaring the joins between operations, declaring what is not built, and a vocabulary that the build enforces. Language-neutral, with Python, Java, and C# / .NET bindings, each with a runnable example.

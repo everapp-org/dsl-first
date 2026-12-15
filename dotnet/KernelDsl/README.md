@@ -1,6 +1,17 @@
 # Kernel DSL v1.3 — Pure-.NET Compiler, Roslyn Source Generator & Test Generator
 
-A first-class, production-grade, **100% pure-.NET** toolchain for the full [Kernel DSL v1.3](../../dsl_first_methodology/KERNEL_DSL.md) specification — **zero Java, zero Python, zero bash scripts**, built for corporate Windows, Linux, and macOS `.NET` teams decoding legacy systems, modeling domains, and generating typed C# 13 code, xUnit/NUnit test suites, and living documentation.
+A first-class, production-grade, **100% pure-.NET grammar-hosted meta-programming toolchain** for the full [Kernel DSL v1.3](../../dsl_first_methodology/KERNEL_DSL.md) metamodel (M2) — **zero Java, zero Python, zero bash scripts**, built for corporate Windows, Linux, and macOS `.NET` teams decoding legacy systems, modeling domains, and deterministically compiling `.dsl` models into typed C# 13 code, xUnit/NUnit test suites, and living documentation.
+
+## Meta-Programming Architecture
+
+> **Just using the generated types?** You don't need to know Roslyn or compiler internals — skip straight to [Quick Start](#quick-start) or [Using the Roslyn Source Generator](#using-the-roslyn-source-generator-in-your-own-csproj).
+
+`dotnet/KernelDsl` implements the **grammar-hosted compile-time meta-programming** binding described in the [root README](../../README.md#under-the-hood-deterministic-meta-programming) as a four-stage deterministic pipeline:
+
+1. **Parse (M1 → Value-Equatable AST):** A context-aware §4 EBNF parser turns `.dsl` files into immutable, value-equatable AST records (`EquatableArray<T>`, exact `SourceSpan`) designed for Roslyn incremental pipeline caching.
+2. **Validate, Expand & Name-Resolve (§6 Semantics):** Enforces every well-formedness rule (`KDSL001`–`KDSL031`), expands `*` wildcard transitions with named overrides, checks state reachability and wiring type compatibility, and reserves every emitted namespace, type, enum member, method, and file name through a unified cross-file `CompilationNameMap` / `SymbolScope` so generated code is collision-free.
+3. **AST-Driven Emission (`Roslyn SyntaxFactory`):** Emits pure-LF C# 13 state machines, events, service catalogs, wirings, xUnit/NUnit 4 test suites (`global::`-qualified, `xUnit2013`-clean), and Markdown/Mermaid living docs — either **in-compiler** during `dotnet build` via `IIncrementalGenerator` (`IncrementalStepRunReason.Cached` for unchanged `.dsl` files) or **ahead-of-time** via `KernelDsl.Cli`.
+4. **Clean Extension Boundary:** Generated models are `partial` classes exposing typed guard delegates (`Guard*`, `Guard*WithArgs`, `partial void OnCheck*`), action hooks (`Action*`, `partial void OnDo*`), `OnTransitioned`, and read-only `CurrentTriggerArguments` (`ReadOnlyDictionary`), so hand-written code plugs into the generated backbone without ever editing generated files.
 
 ## Projects
 
