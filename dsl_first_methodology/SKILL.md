@@ -85,6 +85,7 @@ At every stop, output the three-part report defined in [DSL_FIRST_CHECKPOINTS_GU
 
 ### Stop 3 — First-Lane Derivation & Deliverable Surface *(After Phase 4/5 on Lane 1, before adding Lane 2+)*
 - Implement the deriver (generator or interpreter), derive code/tests/docs for **Lane 1**, and run all tests and gates.
+- Deliver the **Consumer vs. Contributor Split** ([DSL_FIRST_CHECKPOINTS_GUIDE.md §5.1](./DSL_FIRST_CHECKPOINTS_GUIDE.md#51-consumer-vs-contributor-packaging-template-stop-3-deliverable)): a zero-methodology **Consumer Quick Start** (packaged `.jar`/`.nupkg`/wheel + issue tracker) separate from a single-repo **Contributor Guide** (`CONTRIBUTING.md` with pinned skill/GAKS snapshots, prerequisites, and `doctor` check).
 - Present the **Stop 3 Build Floorplan**, the top-level product output directory tree, the **Generator AST-vs-template-string LoC ratio**, and an outside-consumer usage snippet. Wait for approval before adding more language lanes.
 
 ### Stop 4 — Pre-Flight & Delta Check *(Phase 6: Before and after "extend / add language / change" requests)*

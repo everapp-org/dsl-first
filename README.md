@@ -192,6 +192,7 @@ A dash means that this repository has no runnable example for that case yet.
 ```
 dsl-first/
 ├── README.md
+├── CONTRIBUTING.md                 # contributor guide: lane prerequisites, verification commands, PR checklist
 ├── dsl_first_methodology/          # THE METHODOLOGY — copy this one folder into your project
 │   ├── SKILL.md                    #   the entry-point skill: teaches your assistant the workflow & checkpoints
 │   ├── KERNEL_DSL.md               #   the language for what your app manages
@@ -255,6 +256,8 @@ dsl-first/
 * [Case study: Context Interpreters — Techniques vs. Code](in_depth_docs/case-study-context-interpreters.md) — How generic interpreter techniques (multi-level interpretation, `requiring-resolve` dispatch, status-gated wiring, composition/leasing) were extracted from a production Clojure codebase into a self-contained example, and why the interpreters themselves don't belong in the methodology distribution.
 
 ## Contributing
+
+See **[CONTRIBUTING.md](CONTRIBUTING.md)** for full setup instructions, per-lane verification commands (specs, `.NET`, Java, Python, Clojure), line-ending/zero-warning rules, and the Consumer-vs-Contributor packaging template for products built with DSL-First.
 
 We are looking for implementers to contribute guides and examples for:
 - Python, grammar-hosted (`Lark`, `astor`) — a data-hosted Python example exists: [`python-toml-gates`](examples/python-toml-gates/README.md)

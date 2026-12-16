@@ -201,11 +201,13 @@ Must show the **Generator LoC Split** (`AST-driven LoC` vs. `Literal template-st
 * **Assistant must answer:**
   1. **Output Root Inspection:** When a reviewer opens the product output directory root, what files do they see first? Are there zero specimen files (`BoardPage`, `SutConfig`) in that tree?
   2. **Generator Honesty Ratio:** What percentage of the generator script is literal target-language string templates? (If >20% is unparameterized code strings, flag the card as an amber `hotspot`: either model that behavior or move it to `hand-written/` with a conformance test).
-  3. **Standalone Consumer Proof:** Can an outside project import the Product Output directory and use it with zero files from the specimen directory?
+  3. **Standalone Consumer Proof:** Can an outside project import the Product Output directory (or packaged release artifact: `.jar` / `.nupkg` / wheel) and use it with zero files from the specimen directory and **zero methodology/GAKS setup**?
+  4. **Consumer vs. Contributor Split:** Does the repo ship both a **Consumer Quick Start** (release artifact + issue/feature tracker) and a **Contributor Guide** (`CONTRIBUTING.md` with pinned `dsl_first_methodology/` + GAKS snapshot, exact prerequisites, `doctor` script, and regenerate+gate commands)?
 * **User Red-Flag Checklist (Catching subpar LLM work at Stop 3):**
   - 🚩 **The String-Template Masquerade:** Generator telemetry shows hundreds or thousands of lines of literal Java/C#/Python strings embedded inside emitter scripts.
   - 🚩 **Instance at the Root:** The generated output root mixes dogfood specimen classes (`BoardPage.cs`, `Actions.cs`) with the product runtime (`taf-runtime/`).
   - 🚩 **Premature Multi-Lane Fan-Out:** The LLM starts building Lane 2, 3, or 4 before Stop 3 has been reviewed and approved on Lane 1.
+  - 🚩 **Consumer Forced Into Contributor Setup:** End users must clone `dsl-first` / `GAKS`, configure skills, or run codegen manually just to consume the product, instead of installing a release artifact (`.jar` / `.nupkg` / wheel) and filing issues in a tracker.
 
 ---
 
@@ -258,5 +260,47 @@ flowchart LR
 2. **What It Does Today vs. What Is `not-built`:** ...
 3. **Derivation Honesty (No Template Masquerade):** ...
 4. **Health / Red Flags Detected:** <None, or list any amber hotspots requiring user decision>
+```
+
+---
+
+### 5.1 Consumer vs. Contributor Packaging Template *(Stop 3 Deliverable)*
+
+Every reusable product or framework built with DSL-First has **two distinct audiences** that must never share one onboarding path:
+
+| Audience | Stratum | What they install / clone | Where they go for changes |
+|---|---|---|---|
+| **Product Consumer** *(e.g. a QA or app team using your library)* | **S1** | **Published release artifact only** (Maven `.jar` / BOM, NuGet `.nupkg`, Python wheel, npm package) — **zero** `dsl-first` repo, **zero** GAKS setup, **zero** codegen | Consumer Quick Start (`README.md`) + Bug & Feature Tracker (GitHub Issues) |
+| **Product Contributor** *(evolving the product, its model, or its deriver)* | **S2** | **Single product repository clone** with pinned/vendored `dsl_first_methodology/` skill & GAKS concept snapshot (no 3-repo sibling jigsaw) | `CONTRIBUTING.md` + `scripts/doctor.{sh,ps1}` + Pull Requests |
+
+Use this skeleton for a product repository's `CONTRIBUTING.md`:
+
+```markdown
+# Contributing to <ProductName>
+
+> **Just want to *use* <ProductName> in your project?** Do not build from source.
+> Add the released artifact (`<Maven/NuGet/PyPI snippet in README.md>`) and open an issue
+> in the tracker for bugs or feature requests.
+
+## 1. Prerequisites (Lane-Native Only)
+- <Exact SDK & build tool versions — e.g. JDK 21+ (deriver), Java 11 target, Maven 3.9+; or .NET 10 SDK only>
+- Run `./scripts/doctor.sh` (or `.\scripts\doctor.ps1` on Windows) to verify tool versions, env vars, and local dependencies.
+
+## 2. Single-Repo Inputs (No Sibling Checkouts Required)
+- `dsl_first_methodology/` (or `.agents/skills/dsl-first/`) — pinned methodology skill snapshot (source commit recorded).
+- `arch-root/` & `gaks/` — pinned GAKS concepts and checker bundle (never edit `gaks/` by hand).
+- `model/` — the S2 product model (SSOT).
+
+## 3. Contributor Edit Loop (Golden Rule)
+Never hand-edit generated output (`dist/`, `generated/`). Always:
+1. Edit the **model** (`model/*.dsl`), the **deriver**, or **hand-written substrate** (`hand-written/`).
+2. Re-derive: `<single regenerate command, e.g. ./derive.sh or dotnet build>`.
+3. Verify all tests, conformance checks, planted failures, and corpus gates: `<e.g. mvn verify / dotnet test>`.
+
+## 4. Pull Request Checklist
+- [ ] Model diff + clean regeneration (second run produces identical bytes).
+- [ ] All deriver tests, planted-failure gates, and conformance checks pass.
+- [ ] New constructs cite valid `@concept` pages (0 unresolved IDs).
+- [ ] Zero S1 specimen or private SUT identifiers leaked into S2 model or `dist/`.
 ```
 
