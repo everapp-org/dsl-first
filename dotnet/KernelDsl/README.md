@@ -66,7 +66,41 @@ kernel-dsl emit-tests model/domain.dsl --out generated/tests --framework xunit
 
 ## Using the Roslyn Source Generator in Your Own `.csproj`
 
-Reference `KernelDsl.SourceGenerator` as an analyzer and include your `.dsl` models as `<AdditionalFiles>`:
+Because `KernelDsl.SourceGenerator` embeds `KernelDsl.Core` into a single self-contained `netstandard2.0` analyzer assembly, it works **100% offline** with **zero transitive NuGet loading workarounds** in `dotnet build`, Visual Studio, and Rider.
+
+### Option 1 — Standalone / Corporate / Offline Repos (Local `.nupkg` or Internal NuGet Feed — Recommended)
+
+Pack `Everapp.KernelDsl.SourceGenerator` once into a local `./nupkgs` folder (or publish it to your internal NuGet feed):
+
+```powershell
+dotnet pack path/to/dsl-first/dotnet/KernelDsl/src/KernelDsl.SourceGenerator -c Release -o ./nupkgs
+```
+
+Point a repo-local `NuGet.Config` at `./nupkgs` (works completely offline — no external NuGet access required):
+
+```xml
+<?xml version="1.0" encoding="utf-8"?>
+<configuration>
+  <packageSources>
+    <add key="local-kerneldsl" value="./nupkgs" />
+  </packageSources>
+</configuration>
+```
+
+Then reference the package and include your `.dsl` models as `<AdditionalFiles>` in your `.csproj`:
+
+```xml
+<ItemGroup>
+  <PackageReference Include="Everapp.KernelDsl.SourceGenerator" Version="1.3.0" PrivateAssets="all" />
+  <AdditionalFiles Include="model/**/*.dsl" />
+</ItemGroup>
+```
+
+Every `dotnet build` (and Visual Studio / Rider background build) now validates every `.dsl` file (`KDSL001`–`KDSL031` with exact clickable `file(line,col)` spans) and emits typed C# 13 code directly inside `csc`.
+
+> **Modeling a legacy codebase non-invasively?** If you don't want generated types added to legacy production projects yet, put the `<PackageReference>` + `<AdditionalFiles Include="..\model\**\*.dsl" />` into a tiny standalone `ModelValidation.csproj` (or test project) so `dotnet build` / `dotnet test` still enforces the model on every build without touching production `.csproj` files.
+
+### Option 2 — Monorepo / Alongside `dsl-first` (`<ProjectReference>`)
 
 ```xml
 <ItemGroup>
@@ -76,8 +110,6 @@ Reference `KernelDsl.SourceGenerator` as an analyzer and include your `.dsl` mod
   <AdditionalFiles Include="model/**/*.dsl" />
 </ItemGroup>
 ```
-
-Because `KernelDsl.SourceGenerator` embeds `KernelDsl.Core` into a single `netstandard2.0` analyzer assembly, it requires **zero transitive NuGet loading workarounds** in Visual Studio, Rider, `dotnet build`, or `dotnet pack`.
 
 ## Diagnostic Codes (`KERNEL_DSL.md` §4 & §6)
 

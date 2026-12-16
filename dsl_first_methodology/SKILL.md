@@ -58,7 +58,11 @@ Even when the user gives a short, informal prompt (*"Build me an app that..."* o
 6. **Stay Native to the Target Toolchain (Zero Foreign Runtimes):**
    - Never ask an end user to install Python, Java, or any foreign runtime that is not part of their target stack.
    - `tools/check_kernel_grammar.py` and `tools/check_all_grammars.py` are **contributor-only** spec-verification scripts inside the `dsl-first` repository itself — they are **not** user validation tools and are not copied with `dsl_first_methodology/`. Never tell a user *"parse the model with `check_kernel_grammar.py` once Python is available."*
-   - **In a C# / .NET environment** (including locked-down corporate Windows machines with only the `.NET` SDK), parse, validate (§4 + §6), and generate strictly with pure-.NET tools: use [`dotnet/KernelDsl`](../dotnet/KernelDsl/README.md) (`kernel-dsl check`, `dotnet run --project .../KernelDsl.Cli -- check`, or compile-time `KernelDsl.SourceGenerator` via `<AdditionalFiles Include="**/*.dsl" />`), or build an in-solution pure-.NET parser/test gate (e.g. `Superpower` + Roslyn). Zero Python, zero Java.
+   - **In a C# / .NET environment** (including locked-down corporate Windows machines with only the `.NET` SDK), parse, validate (§4 + §6), and generate strictly with pure-.NET tools — zero Python, zero Java.
+   - **Wire build-time validation by default in `.NET` (do NOT leave it "optional / undone"):** Running `kernel-dsl check` once manually is only a smoke check — a DSL-First model must be checked on every `dotnet build`. By default, reference [`Everapp.KernelDsl.SourceGenerator`](../dotnet/KernelDsl/README.md#using-the-roslyn-source-generator-in-your-own-csproj) (via a packed local `.nupkg` / internal NuGet feed `<PackageReference Include="Everapp.KernelDsl.SourceGenerator" Version="1.3.0" PrivateAssets="all" />`, or a `<ProjectReference>` in a monorepo) together with `<AdditionalFiles Include="model/**/*.dsl" />`:
+     - **Active / greenfield or evolving `.NET` projects:** wire it directly into the target project `.csproj` so `dotnet build` validates the `.dsl` model (`KDSL001`–`KDSL031`) and generates C# 13 types on every build.
+     - **Legacy codebase extraction (non-invasive):** wire it into a small standalone `ModelValidation.csproj` (or test project) so `dotnet build` / `dotnet test` enforces the `.dsl` model on every build without modifying legacy production `.csproj` files.
+     - Skip build-time wiring **only** if the user explicitly asks for a one-off CLI-only check (`kernel-dsl check`).
 
 ---
 
